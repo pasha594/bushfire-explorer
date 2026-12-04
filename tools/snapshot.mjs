@@ -12,13 +12,22 @@
 //    adapter so fire ids match the app, and Queensland Fire Department's open-data incident feed (CC BY 4.0), not the
 //    ArcGIS layers the app reads in the browser. Other states keep their fires in the browser app only.
 // 3. Each fire's record keeps its latest facts, when it was first and last listed, its highest warning and largest
-//    size, its nearest town (ABS), and its lifecycle (audit section 7):
-//    - major (indexed for good): Watch and Act or Emergency Warning at any time, or 1,000 ha or more within 50 km of a
-//      town of 200 or more people (audit decision 12, option a);
+//    size, its nearest town (ABS), and its lifecycle (audit section 7, with the indexing rule widened on 4 December
+//    2026 so a fire's page is already in search engines when the fire escalates):
+//    - indexed (from then on): any warning (Advice or higher) at any time, 100 ha or more at any time, or listed for 24
+//      hours and still not under control;
+//    - major (indexed and kept for good, and named on the home page): Watch and Act or Emergency Warning at any time,
+//      or 1,000 ha or more within 50 km of a town of 200 or more people (audit decision 12, option a);
 //    - ended: missing from two successful fetches in a row and for at least 30 minutes;
 //    - removed: ended, never major, and last listed more than 30 days ago (its page then returns 404).
 //    A feed that fails leaves its fires untouched; build.mjs marks the data as unavailable after 60 minutes.
 // Fires without a stable agency id, and planned burns, get no page.
+// 4. Facts for the state and home pages (audit A2), also kept in the log: satellite hotspots in the last 24 hours per
+//    state (Geoscience Australia DEA Hotspots, CC BY 4.0), and fire danger ratings and Total Fire Bans for NSW and the
+//    ACT (the RFS and ESA feeds, CC BY 4.0). snapshot/hotspots.json keeps the hotspot positions, rounded, for the share
+//    images; it is not published.
+// 5. A "last changed" time for each fixed page (home and states): it moves when the facts the page names change, and at
+//    least once a day for the day's ratings and hotspot counts. It drives the page's dateModified and sitemap lastmod.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +44,12 @@ const ABS_UCL = 'https://geo.abs.gov.au/arcgis/rest/services/Hosted/ASGS_2021_UC
 const MIN = 60e3, DAY = 864e5;
 const ENDED_AFTER_MS = 30 * MIN, REMOVE_MINOR_AFTER_MS = 30 * DAY;
 const MAJOR_HA = 1000, TOWN_KM = 50, TOWN_POP = 200;
+const INDEX_HA = 100, INDEX_AFTER_MS = DAY;
 const RANK = { advice: 1, watch_act: 2, emergency: 3 };
+const HOT_OUT = join(ROOT, 'snapshot', 'hotspots.json');
+const RFS_FDR = 'https://www.rfs.nsw.gov.au/feeds/fdrToban.xml', ESA_FDR = 'https://data.esa.act.gov.au/feeds/firedangerrating.xml';
+const STATES = ['NSW', 'VIC', 'QLD', 'SA', 'WA', 'TAS', 'NT', 'ACT'];
+const TZ = { NSW: 'Australia/Sydney', ACT: 'Australia/Sydney', VIC: 'Australia/Melbourne', TAS: 'Australia/Hobart', QLD: 'Australia/Brisbane', SA: 'Australia/Adelaide', NT: 'Australia/Darwin', WA: 'Australia/Perth' };
 const LABEL = { advice: 'Advice', watch_act: 'Watch and Act', emergency: 'Emergency Warning' };
 
 const args = process.argv.slice(2);
@@ -129,6 +143,61 @@ async function nearestTown(U, lat, lon) {
   return best;
 }
 
+// ---- facts for the state and home pages ----
+// Satellite hotspots in the last 24 hours, by state: the app's own national loader (DEA Hotspots, polar-orbiting
+// satellites only, duplicate rows removed), so the counts match the live map's. Positions are rounded to about 5 km
+// for the share images.
+async function loadHotspots(AUF) {
+  const fc = await AUF.modules.hotspots.national({ hours: 24, live: false });
+  if (!fc || !fc.meta || fc.meta.source !== 'DEA Hotspots') throw new Error('DEA Hotspots unavailable' + (fc && fc.meta && fc.meta.errors.length ? ': ' + fc.meta.errors.join('; ') : ''));
+  const byState = Object.fromEntries(STATES.map(s => [s, 0])), points = Object.fromEntries(STATES.map(s => [s, new Set()]));
+  for (const f of fc.features) {
+    const st = f.properties && f.properties.state, c = f.geometry && f.geometry.coordinates;
+    if (!byState.hasOwnProperty(st) || !c) continue;
+    byState[st]++;
+    points[st].add(`${Math.round(c[0] * 20) / 20},${Math.round(c[1] * 20) / 20}`);
+  }
+  return { facts: { source: 'DEA Hotspots', hours: 24, byState, total: Object.values(byState).reduce((a, b) => a + b, 0), truncated: !!fc.meta.truncated },
+    points: Object.fromEntries(STATES.map(s => [s, [...points[s]].map(p => p.split(',').map(Number))])) };
+}
+
+// NSW RFS and ACT ESA "FireDangerMap" feeds: today's and tomorrow's rating and Total Fire Ban per fire weather
+// district. As in the app (mod-danger fdrMap), "Today" is relative to when the file was written, so between local
+// midnight and the morning reissue the file's "Tomorrow" is really today.
+const RATING = { none: 'No Rating', 'no rating': 'No Rating', moderate: 'Moderate', high: 'High', extreme: 'Extreme', catastrophic: 'Catastrophic' };
+const dayKey = (ms, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+async function loadDanger(U, url, tz) {
+  const res = await U.fetchRaw(url, { timeout: 20000 });
+  const doc = U.parseXML(await res.text());
+  const ref = Date.parse(U.txt(doc, 'lastBuildDate')) || Date.parse(res.headers.get('last-modified')) || null;
+  const now = Date.now(), today = dayKey(now, tz), fd = ref ? dayKey(ref, tz) : today;
+  const shift = fd >= today ? 0 : fd === dayKey(now - DAY, tz) ? 1 : -1;
+  const yn = (s) => /^y/i.test(s || '') ? true : /^n/i.test(s || '') ? false : null;
+  const rate = (s) => RATING[String(s || '').trim().toLowerCase()] || null;
+  const none = { rating: null, ban: null };
+  const districts = U.els(doc, 'District').map(d => {
+    const t = { rating: rate(U.txt(d, 'DangerLevelToday')), ban: yn(U.txt(d, 'FireBanToday')) };
+    const m = { rating: rate(U.txt(d, 'DangerLevelTomorrow')), ban: yn(U.txt(d, 'FireBanTomorrow')) };
+    return { name: U.txt(d, 'Name'), num: +U.txt(d, 'RegionNumber') || null, today: shift === 0 ? t : shift === 1 ? m : none, tomorrow: shift === 0 ? m : none };
+  });
+  if (!districts.length) throw new Error('no districts in ' + url);
+  return { updated: ref ? new Date(ref).toISOString() : null, date: today, districts };
+}
+
+// What each fixed page names, for its "last changed" time: the local date (ratings and hotspot counts are for the
+// day), the active fires it lists and their facts, and the day's ratings and bans. Hotspot counts move on every run
+// and are left out; the page shows their own time.
+function pageFingerprints(log) {
+  const fires = Object.values(log.fires), out = {};
+  for (const st of STATES) {
+    const list = fires.filter(e => e.state === st && !e.ended).map(e => [e.uid, e.name, e.statusLabel, e.alert, e.sizeHa == null ? null : Math.round(e.sizeHa), !!e.indexed]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    const d = log.facts.danger && log.facts.danger[st];
+    out[st] = JSON.stringify([dayKey(Date.now(), TZ[st]), list, d ? d.districts.map(x => [x.name, x.today, x.tomorrow]) : null, (log.facts.hotspots && log.facts.hotspots.byState[st]) > 0]);
+  }
+  out.HOME = JSON.stringify(STATES.map(st => out[st]));
+  return out;
+}
+
 // ---- merge this run into the log ----
 const FACTS = ['name', 'kind', 'typeLabel', 'status', 'statusLabel', 'alert', 'alertLabel', 'sizeHa', 'lat', 'lon', 'lga', 'location', 'agency', 'started', 'updated', 'url', 'headline', 'body', 'extra', 'slugName', 'sourceId'];
 const fingerprint = (e) => JSON.stringify([e.name, e.status, e.statusLabel, e.alert, e.sizeHa == null ? null : Math.round(e.sizeHa), e.headline, e.body, e.ended]);
@@ -136,7 +205,7 @@ const fingerprint = (e) => JSON.stringify([e.name, e.status, e.statusLabel, e.al
 async function main() {
   const now = new Date(), nowIso = now.toISOString(), t = now.getTime();
   const prev = await previousLog();
-  const log = { v: 1, builtAt: nowIso, feeds: (prev && prev.feeds) || {}, fires: (prev && prev.fires) || {} };
+  const log = { v: 1, builtAt: nowIso, feeds: (prev && prev.feeds) || {}, fires: (prev && prev.fires) || {}, facts: (prev && prev.facts) || {}, pages: (prev && prev.pages) || {} };
   const AUF = loadAUF(), U = AUF.util;
   const nsw = AUF.adapters.find(a => a.id === 'nsw'), qld = AUF.adapters.find(a => a.id === 'qld');
   const FEEDS = {
@@ -183,17 +252,45 @@ async function main() {
     }
   }));
 
-  // Lifecycle: major for good once over the threshold; minor ended fires drop out after 30 days.
+  // Lifecycle: indexed from the first sign the fire matters; major for good once over the higher threshold; minor ended
+  // fires drop out after 30 days.
   for (const [uid, e] of Object.entries(log.fires)) {
     if (!e.major && ((RANK[e.maxAlert] || 0) >= RANK.watch_act || (e.maxSizeHa >= MAJOR_HA && e.town && e.town.km <= TOWN_KM))) { e.major = nowIso; e.changedAt = nowIso; }
+    if (!e.indexed && (e.major || (RANK[e.maxAlert] || 0) >= RANK.advice || e.maxSizeHa >= INDEX_HA
+      || (!e.ended && e.status !== 'under_control' && t - Date.parse(e.firstSeen) >= INDEX_AFTER_MS))) { e.indexed = nowIso; e.changedAt = nowIso; }
     if (e.ended && !e.major && t - Date.parse(e.lastSeen) > REMOVE_MINOR_AFTER_MS) delete log.fires[uid];
+  }
+
+  // Facts for the state and home pages. A source that fails keeps its last facts with their own time; build.mjs leaves
+  // out facts older than a few hours.
+  let hot = null;
+  try { hot = await loadHotspots(AUF); log.facts.hotspots = Object.assign({ at: nowIso }, hot.facts); }
+  catch (e) { console.error(`snapshot: hotspots failed: ${e.message}`); }
+  log.facts.danger = log.facts.danger || {};
+  for (const [st, url, label, home, attribution] of [
+    ['NSW', RFS_FDR, 'NSW Rural Fire Service', 'https://www.rfs.nsw.gov.au/fire-information/fdr-and-tobans', '© State of New South Wales (NSW Rural Fire Service), CC BY 4.0. For current information go to www.rfs.nsw.gov.au'],
+    ['ACT', ESA_FDR, 'ACT Emergency Services Agency', 'https://esa.act.gov.au/be-emergency-ready/total-fire-bans', 'ACT fire danger ratings and Total Fire Bans © ACT Emergency Services Agency, CC BY 4.0'],
+  ]) {
+    try {
+      const d = await loadDanger(U, url, TZ[st]);
+      if (st === 'NSW') d.districts = d.districts.filter(x => x.num !== 8); // the RFS feed also carries the ACT (district 8)
+      log.facts.danger[st] = Object.assign({ at: nowIso, label, home, attribution }, d);
+    } catch (e) { console.error(`snapshot: ${st} fire danger failed: ${e.message}`); }
+  }
+
+  // "Last changed" times for the home and state pages.
+  for (const [k, fp] of Object.entries(pageFingerprints(log))) {
+    const p = log.pages[k] || (log.pages[k] = {});
+    if (p.fp !== fp) { p.fp = fp; p.changedAt = nowIso; }
   }
 
   mkdirSync(dirname(OUT), { recursive: true });
   writeFileSync(OUT, JSON.stringify(log));
+  if (hot) writeFileSync(HOT_OUT, JSON.stringify({ at: nowIso, points: hot.points }));
   const all = Object.values(log.fires), active = all.filter(e => !e.ended);
-  console.log(`snapshot: ${active.length} active and ${all.length - active.length} ended fires (${all.filter(e => e.major).length} major); `
-    + Object.entries(log.feeds).map(([st, f]) => `${st} ${f.error ? 'failed' : (f.count ?? 0) + ' listed'}`).join(', ') + `; ${lookups} town lookups`);
+  console.log(`snapshot: ${active.length} active and ${all.length - active.length} ended fires (${all.filter(e => e.indexed).length} indexed, ${all.filter(e => e.major).length} major); `
+    + Object.entries(log.feeds).map(([st, f]) => `${st} ${f.error ? 'failed' : (f.count ?? 0) + ' listed'}`).join(', ') + `; ${lookups} town lookups; `
+    + (hot ? `${hot.facts.total} hotspots in 24 h` : 'hotspots failed') + `; fire danger ${Object.keys(log.facts.danger).filter(k => log.facts.danger[k].at === nowIso).join(' and ') || 'failed'}`);
 }
 
 main().catch((e) => { console.error('snapshot failed:', e); process.exit(1); });

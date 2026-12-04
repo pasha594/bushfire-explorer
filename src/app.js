@@ -3365,6 +3365,13 @@ AUF.util = (function () {
   const bakedEl = document.querySelector('#view [data-fire-uid]');
   const BAKED = bakedEl ? { uid: bakedEl.getAttribute('data-fire-uid'), path: location.pathname.replace(/\/?$/, '/'), html: $('#view').innerHTML, title: document.title,
     description: (document.querySelector('meta[name="description"]') || {}).content || '', robots: (document.querySelector('meta[name="robots"]') || {}).content || null } : null;
+  // KEPT: the section of the served page marked data-keep (the hand-written state text, "Fires near me in {State}" and
+  // the state links). The app adds it back at the foot of the view for that path, so the text stays in the rendered page.
+  // STATIC_PAGE: the disclaimer page, which the app leaves as served.
+  const keptEl = document.querySelector('#view [data-keep]'), staticEl = document.querySelector('#view [data-static]');
+  const KEPT = keptEl ? { path: keptEl.getAttribute('data-keep'), html: keptEl.outerHTML } : null;
+  const kept = (path) => KEPT && KEPT.path === path ? KEPT.html : '';
+  const STATIC_PAGE = staticEl ? { path: staticEl.getAttribute('data-static'), html: $('#view').innerHTML, title: document.title, description: (document.querySelector('meta[name="description"]') || {}).content || '' } : null;
   const fireHref = (uid) => PAGES && PAGES[uid] ? PAGES[uid][0] : '/#/fire/' + encodeURIComponent(uid);
   const stateHref = (st) => '/' + st.toLowerCase() + '/';
   const adapterFor = (x) => AUF.adapters.find(a => a.id === String(x.uid).split(':')[0]) || {};
@@ -3725,6 +3732,7 @@ AUF.util = (function () {
     if ((m = h.match(/^\/fire\/(.+)$/))) return { view: 'fire', uid: m[1] };
     if ((m = h.match(/^\/warning\/(.+)$/))) return { view: 'warning', uid: m[1] };
     if (/^[a-z]{2,3}:.+/.test(h)) return { view: 'fire', uid: h }; // legacy #nsw:123 links
+    if (STATIC_PAGE && location.pathname.replace(/\/?$/, '/') === STATIC_PAGE.path) return { view: 'static' };
     const fp = FIRE_PATH.exec(location.pathname);
     if (fp) return { view: 'fire', uid: firePathUid(location.pathname, fp) };
     const ps = pathState(location.pathname);
@@ -3886,12 +3894,17 @@ AUF.util = (function () {
   const cleanQuery = (q) => q.toLowerCase().replace(/\S+@\S+/g, '[email]').replace(/\d/g, '#').replace(/\s+/g, ' ').slice(0, 40);
   // Title, description and canonical URL for the page the route belongs to. tools/build.mjs writes the same strings
   // into the static pages; keep the two in step.
+  const STATE_TITLE = { NSW: 'NSW fire map: live New South Wales bushfires today', VIC: 'VIC fire map: live Victoria bushfires and warnings today',
+    QLD: 'QLD fire map: live Queensland bushfires and warnings today', SA: 'SA fire map: live South Australia bushfires today', WA: 'WA fire map: live Western Australia bushfires today',
+    TAS: 'TAS fire map: live Tasmania bushfires and warnings today', NT: 'NT fire map: live Northern Territory bushfires today', ACT: 'ACT fire map: live Canberra and ACT bushfires today' };
+  const STATE_DESC = { QLD: 'Live Queensland bushfire map: incidents and warnings from Queensland Fire Department, fire danger ratings and local fire bans.',
+    TAS: 'Live Tasmania bushfire map: incidents and warnings from Tasmania Fire Service, fire danger ratings and satellite hotspots.',
+    NT: 'Live Northern Territory fire map: satellite hotspots, fire scars and links to the official NT incident map.' };
   function pageMeta(st) {
-    if (!st) return { path: '/', title: 'Bushfire map Australia: live fires and warnings - Bushfire Explorer', description: 'Live map of Australian bushfires from every state fire agency, with warnings, fire danger ratings and total fire bans. Unofficial.' };
+    if (!st) return { path: '/', title: 'Bushfire Map: live fires and warnings across Australia today', description: 'Live map of Australian bushfires from every state fire agency, with warnings, fire danger ratings and total fire bans. Unofficial.' };
     const ad = AUF.adapters.find(a => a.state === st);
-    return { path: stateHref(st), title: `${st} fire map: live ${STATE_NAME[st]} bushfires and warnings today`,
-      description: st === 'NT' ? 'Live Northern Territory bushfire map: satellite hotspots and NAFI burnt areas, fire danger ratings and total fire bans.'
-        : `Live ${STATE_NAME[st]} bushfire map: incidents and warnings from ${STATE_AGENCY[st] || (ad && ad.label) || 'the state fire agency'}, fire danger ratings and total fire bans.` };
+    return { path: stateHref(st), title: STATE_TITLE[st],
+      description: STATE_DESC[st] || `Live ${STATE_NAME[st]} bushfire map: incidents and warnings from ${STATE_AGENCY[st] || (ad && ad.label) || 'the state fire agency'}, fire danger ratings and total fire bans.` };
   }
   const STATE_AGENCY = { NSW: 'NSW Rural Fire Service', VIC: 'VicEmergency (CFA, DEECA and FRV)', QLD: 'Queensland Fire Department', SA: 'SA Country Fire Service and MFS', WA: 'Emergency WA (DFES) and DBCA', TAS: 'Tasmania Fire Service', ACT: 'ACT Emergency Services Agency' };
   // robots: null (indexable), or the robots meta value, e.g. 'noindex' for a view whose fire or warning isn't listed (a
@@ -3923,17 +3936,18 @@ AUF.util = (function () {
     mountMap(null); // park the map before replacing markup
     const r = S.route;
     let html = '', meta = pageMeta(r.view === 'state' ? r.st : null), robots = null;
-    if (r.view === 'state') html = stateView(r.st);
-    else if (r.view === 'near') { html = nearView(); meta = { path: '/fires-near-me/', title: 'Fires near me: live bushfire map of Australia - Bushfire Explorer', description: 'Find bushfires near your location, or choose a state or town.' }; }
+    if (r.view === 'static') { html = STATIC_PAGE.html; meta = { path: STATIC_PAGE.path, title: STATIC_PAGE.title, description: STATIC_PAGE.description }; }
+    else if (r.view === 'state') html = stateView(r.st);
+    else if (r.view === 'near') { html = nearView(); meta = { path: '/fires-near-me/', title: 'Fires near me: live bushfire map of Australia - Bushfire Map', description: 'Find bushfires near your location, or choose a state or town.' }; }
     else if (r.view === 'fire') {
       // A fire's own page keeps the head tags it was served with; its static content shows until the feed lists the fire.
       const f = S.fireByUid.get(r.uid), baked = BAKED && BAKED.uid === r.uid, pg = PAGES && PAGES[r.uid];
       html = !f && baked ? BAKED.html : fireView(f, r.uid); trackFire(f);
       if (baked) { meta = { path: BAKED.path, title: BAKED.title, description: BAKED.description }; robots = BAKED.robots; }
       else if (!f) robots = 'noindex';
-      else { meta.title = `${prettyName(f.name)}, ${STATE_NAME[f.state]}: map and status - Bushfire Explorer`; if (pg) { meta.path = pg[0]; robots = pg[1] ? null : 'noindex, follow'; } }
+      else { meta.title = `${prettyName(f.name)}, ${STATE_NAME[f.state]}: map and status - Bushfire Map`; if (pg) { meta.path = pg[0]; robots = pg[1] ? null : 'noindex, follow'; } }
     }
-    else if (r.view === 'warning') { const w = S.warnings.find(x => x.uid === r.uid); html = warningView(w, r.uid); trackWarning(w); robots = w ? null : 'noindex'; if (w) meta.title = `${w.title || ALERT_TXT[w.alert]} (${w.state} ${ALERT_TXT[w.alert] || 'warning'}) - Bushfire Explorer`; }
+    else if (r.view === 'warning') { const w = S.warnings.find(x => x.uid === r.uid); html = warningView(w, r.uid); trackWarning(w); robots = w ? null : 'noindex'; if (w) meta.title = `${w.title || ALERT_TXT[w.alert]} (${w.state} ${ALERT_TXT[w.alert] || 'warning'}) - Bushfire Map`; }
     else html = homeView();
     setHead(meta, robots);
     view.innerHTML = html;
@@ -4067,7 +4081,8 @@ AUF.util = (function () {
       ${tfbLine()}
       <section class="section" id="top-fires"><h2 class="big-h">Top active fires</h2><p class="big-sub">The largest fires burning in Australia, ranked by known size.</p>${rankTable(null)}</section>
       ${warnList(null)}
-      <section class="section" id="states"><h2 class="big-h">By state</h2><p class="big-sub">State pages show incidents reported by each state or territory fire agency, with fire danger ratings by district.</p><div class="stategrid">${cards}</div></section>`;
+      <section class="section" id="states"><h2 class="big-h">By state</h2><p class="big-sub">State pages show incidents reported by each state or territory fire agency, with fire danger ratings by district.</p><div class="stategrid">${cards}</div></section>
+      ${kept('/')}`;
   }
 
   function stateView(st) {
@@ -4093,7 +4108,7 @@ AUF.util = (function () {
       ${st === 'NT' ? '' : `<section class="section" id="top-fires"><h2 class="big-h">Top active fires</h2><p class="big-sub">The largest fires burning in ${STATE_NAME[st]}, ranked by known size.</p>${rankTable(st)}</section>`}
       <section class="section" id="danger"><h2 class="big-h">Fire danger by district</h2><p class="big-sub">Australian Fire Danger Rating System forecasts for ${STATE_NAME[st]}'s fire weather districts.</p><div class="panel"><div class="tablewrap" id="fdrtable"><div class="loading">Loading fire danger ratings</div></div></div></section>
       <section class="section">${agencyCard}${credit}</section>
-      <a class="viewall" href="/#/states">View all states →</a>`;
+      ${kept(stateHref(st)) || '<a class="viewall" href="/#/states">View all states →</a>'}`;
   }
 
   // A uid that isn't listed: wait only for the feed that owns it (the uid prefix is the adapter id), and say so when
@@ -4715,6 +4730,15 @@ AUF.util = (function () {
   (() => { let t = 'system'; try { t = localStorage.getItem('auf-theme') || 'system'; } catch (e) { /* ignore */ } document.querySelectorAll('[data-theme-set]').forEach(b => b.setAttribute('aria-pressed', b.dataset.themeSet === t)); })();
   window.addEventListener('hashchange', onRoute);
   window.addEventListener('popstate', onRoute); // Back/Forward between in-app path changes (a repeat after hashchange is a no-op)
+  // "Use my location" on the home and state pages (a link to /fires-near-me/ without JavaScript): open Fires near me and
+  // ask for the location in the same click, so the browser's permission prompt follows the user's gesture.
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('[data-near-gps]');
+    if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault(); pendingVia = { via: 'near_button', at: Date.now() };
+    try { history.pushState(null, '', '/fires-near-me/'); } catch (x) { location.href = '/fires-near-me/'; return; }
+    onRoute(); nearGps();
+  }, true);
   // In-app links: path changes go through the History API; a link to the URL already showing routes anyway, so it
   // closes the menu and re-scrolls (a link to the current hash fires no hashchange).
   document.addEventListener('click', e => {
