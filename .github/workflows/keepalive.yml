@@ -1,8 +1,8 @@
 name: Keep the fire schedule alive
-# GitHub turns off scheduled workflows in a public repository after 60 days without activity, which would stop the
-# fire pages refreshing in a quiet season (SEO audit A2: monthly keep-alive). Once a month this pushes an empty commit
-# to the keepalive branch, which counts as activity. It never touches main, and a push made with GITHUB_TOKEN doesn't
-# start other workflows.
+# GitHub turns off the workflows of a public repository after 60 days without activity, which would stop the fire
+# pages refreshing in a quiet season (SEO audit A2: monthly keep-alive). Once a month this pushes an empty commit to
+# the keepalive branch, which counts as activity. refresh.yml also starts it on the first of each month, in case
+# GitHub skips this cron. It never touches main, and a push made with GITHUB_TOKEN doesn't start other workflows.
 on:
   schedule:
     - cron: '17 3 1 * *'

@@ -1,0 +1,55 @@
+name: Refresh fire pages every 15 minutes
+# GitHub runs cron schedules on a best-effort basis. For this repository it created a scheduled run only every 5 to 10
+# hours, at random minutes, instead of every 15 minutes (seen from 19 November to 4 December 2026), so fire pages and
+# the facts on the state pages were often hours old. This workflow keeps the refresh going itself:
+#   1. start a build and deploy of the site (pages.yml);
+#   2. wait about 14 minutes;
+#   3. start the next run of this workflow.
+# A workflow_dispatch made with the repository's GITHUB_TOKEN is the one kind of event that token can use to start new
+# runs, so the chain needs no personal token or outside service.
+# - A push to main and the hourly schedule (when GitHub runs it) restart the chain if it ever stops, for example after
+#   a failed run. The concurrency group allows one running and one waiting run, so restarts never make a second chain.
+# - Once a month it also starts keepalive.yml, whose commit counts as repository activity: GitHub turns off the
+#   workflows of a public repository after 60 days without any, and that monthly cron may itself be skipped.
+# - Each run holds one runner while it waits. Public repositories have unlimited free minutes, but the run takes one of
+#   the account's concurrent job slots.
+# To stop the refresh: Actions → this workflow → "..." → Disable workflow (and re-enable it to restart).
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: refresh-fire-pages
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # A push to main already starts pages.yml by itself.
+      - name: Build and deploy the site
+        if: github.event_name != 'push'
+        run: gh workflow run pages.yml --ref main
+      - name: Keep the repository active (first day of the month)
+        if: github.event_name != 'push'
+        run: |
+          if [ "$(date -u +%d%H)" = "0103" ]; then gh workflow run keepalive.yml --ref main; fi
+      - name: Wait for the next refresh
+        run: sleep 840
+      # Retried, because one failed API call would otherwise stop the chain until the next push or hourly cron.
+      - name: Start the next refresh
+        run: |
+          for i in 1 2 3 4 5; do gh workflow run refresh.yml --ref main && exit 0; sleep 20; done
+          exit 1

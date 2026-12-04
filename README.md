@@ -46,13 +46,14 @@ The build's log lives on the live site (`/data/fires.json`), and each run reads 
 | `tools/fire-pages.mjs` | Turns the snapshot into fire pages, the fire lists on the state and home pages, and the sitemap entries |
 | `package.json` | Two build dependencies: `@xmldom/xmldom` (an XML parser, for the NSW feeds in Node) and `@resvg/resvg-js` (SVG to PNG, for the share images). The site itself has no dependencies |
 | `public/` | Files published as they are: `404.html`, `robots.txt`, `CNAME`, icons and link-preview image (`assets/`), `manifest.webmanifest`, Leaflet 1.9.4, MapLibre GL and its Leaflet bridge (`lib/`), and the IndexNow key file (lets the site notify Bing and other engines of changed URLs) |
-| `.github/workflows/pages.yml` | Builds on every push and pull request, and every 15 minutes on `main`; deploys `dist/` to GitHub Pages from `main`, then submits pages whose text changed to IndexNow |
-| `.github/workflows/keepalive.yml` | Once a month, an empty commit on the `keepalive` branch, because GitHub turns off schedules after 60 days without activity |
+| `.github/workflows/pages.yml` | Builds on every push and pull request, and when `refresh.yml` starts it; deploys `dist/` to GitHub Pages from `main`, then submits pages whose text changed to IndexNow |
+| `.github/workflows/refresh.yml` | Starts `pages.yml` every 15 minutes: each run starts a build, waits about 14 minutes, then starts its own next run. A push to `main` or its hourly cron restarts it if it stops |
+| `.github/workflows/keepalive.yml` | Once a month, an empty commit on the `keepalive` branch, because GitHub turns off a public repository's workflows after 60 days without activity |
 | `tools/indexnow.mjs` | IndexNow diff and submit (tells Bing and other engines, not Google, which pages changed) |
 
 ### Build and deploy
 
-GitHub Actions builds and deploys the site on every push to `main`, and every 15 minutes to refresh the fire pages (GitHub runs schedules on a best-effort basis, so some runs start late or are skipped). Only `dist/` is published, and it isn't committed. The build needs Node.js and `npm ci`, and gives `app.js` and `app.css` a new version in every page when they change, so browsers fetch the new copies.
+GitHub Actions builds and deploys the site on every push to `main`, and every 15 minutes to refresh the fire pages. GitHub's own cron skipped almost every 15-minute run (it ran every 5 to 10 hours), so `refresh.yml` keeps the cadence itself: each run starts a build, waits about 14 minutes and starts its next run, using a `workflow_dispatch` made with the repository's `GITHUB_TOKEN`. To pause the refresh, disable "Refresh fire pages every 15 minutes" in the Actions tab. Only `dist/` is published, and it isn't committed. The build needs Node.js and `npm ci`, and gives `app.js` and `app.css` a new version in every page when they change, so browsers fetch the new copies.
 
 GitHub Pages must be set to deploy from GitHub Actions: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 
