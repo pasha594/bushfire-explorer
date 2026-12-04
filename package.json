@@ -7,6 +7,7 @@
     "build": "node tools/build.mjs"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "@xmldom/xmldom": "0.9.12"
   }
 }
