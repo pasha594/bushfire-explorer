@@ -13,7 +13,7 @@ The app is static files on GitHub Pages, with no server or API keys. Each visito
 | `/` | National map |
 | `/fires-near-me/` | Fires near a location or town |
 | `/nsw/`, `/vic/`, `/qld/`, `/sa/`, `/wa/`, `/tas/`, `/nt/`, `/act/` | State and territory maps, with hand-written state facts (`tools/state-text.mjs`) |
-| `/about/`, `/disclaimer/`, `/privacy/`, `/press/` | About the site, disclaimer with official sources by state, privacy, and citation terms |
+| `/disclaimer/` | Disclaimer, with the official sources and information lines by state |
 | `/nsw/fire/{name}-{id}/`, `/qld/fire/{name}-{id}/` | A NSW or Queensland fire's own page, e.g. `/nsw/fire/beecroft-weapons-range-beecroft-peninsula-685889/` |
 | `/#/fire/{id}`, `/#/warning/{id}` | Fires in other states, and warnings (in-page routes on the home page) |
 
@@ -41,7 +41,7 @@ The build's log lives on the live site (`/data/fires.json`), and each run reads 
 | `tools/state-text.mjs` | Hand-written text for each state page, from facts checked on the agencies' own pages; re-check before each season |
 | `tools/share-images.mjs` | Draws the 1200 × 630 share images (home, states, indexed fires) with `@resvg/resvg-js`; `--brand` redraws `public/assets/og-image.png` |
 | `tools/data/states.json` | Simplified state outlines for the share images (ABS ASGS 2021, CC BY 4.0) |
-| `tools/build.mjs` | Builds the site into `dist/`: copies `public/` and `src/`, and generates the home page, `/fires-near-me/`, the state pages, the about, disclaimer, privacy and press pages, the fire pages, the share images and `sitemap.xml` from the template. The section of each page marked `data-keep` stays in the page after the app starts |
+| `tools/build.mjs` | Builds the site into `dist/`: copies `public/` and `src/`, and generates the home page, `/fires-near-me/`, the state pages, the disclaimer page, the fire pages, the share images and `sitemap.xml` from the template. The section of each page marked `data-keep` stays in the page after the app starts |
 | `tools/snapshot.mjs` | Fetches the NSW and Queensland fire feeds, merges them into the previous log read from the live site, adds satellite hotspot counts by state (DEA Hotspots) and the NSW and ACT fire danger ratings and Total Fire Bans, keeps a "last changed" time per home and state page, and writes `snapshot/fires.json` (and `snapshot/hotspots.json` for the share images) for the build. Runs the app's own NSW adapter and hotspot loader in Node, so ids and counts match the app |
 | `tools/fire-pages.mjs` | Turns the snapshot into fire pages, the fire lists on the state and home pages, and the sitemap entries |
 | `package.json` | Two build dependencies: `@xmldom/xmldom` (an XML parser, for the NSW feeds in Node) and `@resvg/resvg-js` (SVG to PNG, for the share images). The site itself has no dependencies |

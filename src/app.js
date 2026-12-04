@@ -3367,7 +3367,7 @@ AUF.util = (function () {
     description: (document.querySelector('meta[name="description"]') || {}).content || '', robots: (document.querySelector('meta[name="robots"]') || {}).content || null } : null;
   // KEPT: the section of the served page marked data-keep (the hand-written state text, "Fires near me in {State}" and
   // the state links). The app adds it back at the foot of the view for that path, so the text stays in the rendered page.
-  // STATIC_PAGE: an about, disclaimer, privacy or press page, which the app leaves as served.
+  // STATIC_PAGE: the disclaimer page, which the app leaves as served.
   const keptEl = document.querySelector('#view [data-keep]'), staticEl = document.querySelector('#view [data-static]');
   const KEPT = keptEl ? { path: keptEl.getAttribute('data-keep'), html: keptEl.outerHTML } : null;
   const kept = (path) => KEPT && KEPT.path === path ? KEPT.html : '';

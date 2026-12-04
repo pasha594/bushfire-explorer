@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Builds the site into dist/: copies public/ (static files) and src/app.js + src/app.css, then generates the home
-// page, /fires-near-me/, one page per state (/nsw/ … /act/), the about, disclaimer, privacy and press pages and
-// sitemap.xml from templates/page.html. Each page gets its own title, description, canonical URL, link-preview tags,
+// page, /fires-near-me/, one page per state (/nsw/ … /act/), the disclaimer page and sitemap.xml from
+// templates/page.html. Each page gets its own title, description, canonical URL, link-preview tags,
 // structured data and static text inside <main>, so crawlers that don't run JavaScript still see real text.
 //
 // When the app (app.js) starts it replaces <main>, except the section marked data-keep (the hand-written state text,
 // "Fires near me in {State}" and the state links), which it keeps at the foot of the page, so that text stays in the
-// rendered page that Google indexes. The about, disclaimer, privacy and press pages (data-static) stay as served.
+// rendered page that Google indexes. The disclaimer page (data-static) stays as served.
 //
 // The asset version in every page is a hash of app.js and app.css, so browsers fetch them again when they change.
 //
@@ -286,9 +286,7 @@ ${EMERGENCY}
 </div>`;
 }
 
-// About, disclaimer, privacy and press (audit C1, L3a). data-static: the app leaves these pages as served.
-const REPO = 'https://github.com/pasha594/bushfire-explorer';
-const ISSUES = REPO + '/issues';
+// The disclaimer page (part of audit C1). data-static: the app leaves it as served.
 const OFFICIAL = [
   ['New South Wales', 'NSW Rural Fire Service', 'https://www.rfs.nsw.gov.au/', 'Bush Fire Information Line 1800 679 737'],
   ['Victoria', 'VicEmergency', 'https://emergency.vic.gov.au/', 'VicEmergency Hotline 1800 226 226'],
@@ -301,18 +299,6 @@ const OFFICIAL = [
 ];
 const officialList = `<ul class="shell-official">${OFFICIAL.map(([s, a, u, ph]) => `<li><strong>${esc(s)}:</strong> <a href="${u}" rel="noopener">${esc(a)}</a>${ph ? ` · ${esc(ph)}` : ''}</li>`).join('')}</ul>`;
 const INFO = [
-  { path: '/about/', title: `About ${SITE}: an unofficial live bushfire map of Australia`, h1: `About ${SITE}`,
-    description: `${SITE} is a free, unofficial and non-commercial map of bushfires across Australia, built from every state fire agency's public feeds.`,
-    body: `<p>${SITE} (bushfiremap.com) is a free, unofficial live map of bushfires across Australia. It puts the incidents and warnings published by every state and territory fire agency on one map, with satellite hotspots, fire danger ratings, total fire bans, mapped fire perimeters, and weather and air quality at each fire. It is modelled on Wildfire Explorer (<a href="https://fires.cornea.is/" rel="noopener">fires.cornea.is</a>), a live wildfire map of the United States.</p>
-<h2>Who runs it</h2>
-<p>${SITE} is an independent, non-commercial project. It is not affiliated with, or endorsed by, any fire agency or government. It carries no advertising, sells nothing and has no accounts. Its code is open source on <a href="${REPO}" rel="noopener">GitHub</a>.</p>
-<h2>How it works</h2>
-<p>There is no server in between: your browser fetches each agency's public feed directly and refreshes it every one to five minutes. A scheduled job also writes a page for each NSW and Queensland fire from those agencies' open feeds, so search engines and link previews can read them. Australia has no single national fire feed, so each state is read separately, and each agency's own words are shown for status and warnings.</p>
-<h2>Where the data comes from</h2>
-<p>Incidents and warnings: NSW Rural Fire Service; VicEmergency (CFA, DEECA and FRV); Queensland Fire Department and Queensland Parks and Wildlife Service; SA Country Fire Service and MFS; Emergency WA (DFES) and WA's Department of Biodiversity, Conservation and Attractions; Tasmania Fire Service; ACT Emergency Services Agency. Satellite hotspots: Geoscience Australia, DEA Hotspots (NASA FIRMS as a fallback). Burnt areas in northern Australia: NAFI, Charles Darwin University. Fire danger ratings: Australian Fire Danger Rating System, Bureau of Meteorology data. Weather and air quality: Open-Meteo. Towns and places: Australian Bureau of Statistics. Each source's credit and licence is listed under <em>Sources</em> at the top of every page.</p>
-<h2>Corrections</h2>
-<p>The agency's own website is always the authority: if this map and the agency disagree, follow the agency. To report a problem with this site, <a href="${ISSUES}" rel="noopener">open an issue on GitHub</a>.</p>
-<p><a href="/disclaimer/">Disclaimer</a> · <a href="/privacy/">Privacy</a> · <a href="/press/">Press and links</a></p>` },
   { path: '/disclaimer/', title: `Disclaimer: ${SITE} is not an official warning service`, h1: 'Disclaimer',
     description: `${SITE} compiles official fire feeds automatically. It is not an official warning service. Follow your state fire agency, and call 000 in an emergency.`,
     body: `<p><strong>${SITE} is not an official warning service and is not for safety-of-life decisions.</strong> It compiles official feeds automatically, and data can be delayed, incomplete or wrong. Always follow advice and warnings from your state fire agency and emergency broadcaster. In an emergency call <strong>000</strong>.</p>
@@ -321,25 +307,6 @@ ${officialList}
 <h2>What can go wrong</h2>
 <p>An agency's feed can stop, arrive late or change format, and this site may then show old information: each page shows when each feed was last received. Fire locations are the agency's reported point, not the fire's edge. Satellite hotspots are heat signatures detected from space, hours old at times, and may be planned burns or other heat sources. Fire danger ratings and total fire bans can change during the day.</p>
 <p>${SITE} is provided as is, without any warranty, and is not affiliated with any agency named on it. Agency names are used only to credit their data.</p>` },
-  { path: '/privacy/', title: `Privacy: what ${SITE} collects and what it doesn't`, h1: 'Privacy',
-    description: `${SITE} has no accounts and collects no names or emails. It uses anonymous usage analytics, and your location never leaves your browser.`,
-    body: `<p>${SITE} has no accounts, and never asks for your name, email or phone number.</p>
-<h2>Your location</h2>
-<p>When you choose <em>Use my location</em>, your browser gives the page your position, which is used only in your browser to measure distances to fires. It isn't saved or sent to this site. When you search for a town or postcode, the letters you type are sent to the Australian Bureau of Statistics' map service to look up the place.</p>
-<h2>Analytics</h2>
-<p>The site uses <a href="https://posthog.com" rel="noopener">PostHog</a> for anonymous usage analytics: pages viewed, features used, errors and load times. It sets a first-party cookie to count return visits, records no sessions, and respects your browser's Do Not Track setting. It runs only on bushfiremap.com.</p>
-<h2>Other services your browser contacts</h2>
-<p>Because there is no server in between, your browser fetches data directly from each fire agency, Geoscience Australia, NAFI, the Bureau of Meteorology data service, Open-Meteo, OpenFreeMap and EOX (map tiles) and Google Fonts. Like any website, they receive your IP address with each request.</p>
-<p>Questions: <a href="${ISSUES}" rel="noopener">open an issue on GitHub</a>.</p>` },
-  { path: '/press/', title: `Press and links: citing ${SITE}`, h1: 'Press and links',
-    description: `You may cite ${SITE} and use screenshots of its maps with a credit and a link to bushfiremap.com.`,
-    body: `<p>Journalists, councils, community groups and anyone else may cite ${SITE} and use screenshots of its maps, with a credit and a link to <a href="/">bushfiremap.com</a>. Please keep the map credits that appear on the screenshot.</p>
-<p>Suggested credit: <em>Source: ${SITE} (bushfiremap.com), compiled from state fire agency feeds.</em></p>
-<h2>About the site, in brief</h2>
-<ul class="shell-official"><li>A free, unofficial and non-commercial live map of bushfires across Australia.</li><li>Every state and territory fire agency's incidents and warnings on one map, refreshed every one to five minutes, with satellite hotspots, fire danger ratings and total fire bans.</li><li>A page for each state and territory, and for each NSW and Queensland fire.</li><li>No advertising, no accounts; open source on <a href="${REPO}" rel="noopener">GitHub</a>.</li></ul>
-<h2>During an emergency</h2>
-<p>Please point readers to the official agency first: ${SITE} is not a warning service. The <a href="/disclaimer/">official sources by state</a> are listed on the disclaimer page.</p>
-<p>Contact: <a href="${ISSUES}" rel="noopener">open an issue on GitHub</a>.</p>` },
 ];
 const infoMain = (p) => `<div class="shell" data-shell="info" data-static="${p.path}">
 <a class="back" href="/">← Australia bushfire map</a>
@@ -387,4 +354,4 @@ ${FIRES ? FIRES.sitemap.map(s => `  <url><loc>${ORIGIN}${s.path}</loc><lastmod>$
 </urlset>
 `.replace(/\n\n<\/urlset>/, '\n</urlset>'));
 const nFire = FIRES ? Object.keys(FIRES.index).length : 0;
-console.log(`Built dist/: index.html, fires-near-me, ${STATES.length} state pages, ${INFO.length} info pages, ${nFire} fire pages (${FIRES ? FIRES.sitemap.length : 0} in the sitemap), ${SHARES.length} share images and sitemap.xml (assets v=${ASSET_V}).`);
+console.log(`Built dist/: index.html, fires-near-me, ${STATES.length} state pages, ${INFO.length} disclaimer page, ${nFire} fire pages (${FIRES ? FIRES.sitemap.length : 0} in the sitemap), ${SHARES.length} share images and sitemap.xml (assets v=${ASSET_V}).`);
