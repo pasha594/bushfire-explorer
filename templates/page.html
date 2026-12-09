@@ -9,6 +9,35 @@
   // Apply a saved theme before first paint (falls back to the system preference).
   (function () { try { var t = localStorage.getItem('auf-theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();
 </script>
+<script>
+  // Skin test (PostHog experiment "site-skin"): today's look ('control') against the "Public Notice" look
+  // ('public-notice', src/skins/public-notice.css). Each new visitor is assigned once, here, before first paint, and keeps
+  // that look on every page and later visit. People who visited before the test began keep today's look and aren't
+  // counted. Only bushfiremap.com assigns anyone. Preview a look in this tab with ?skin=public-notice or ?skin=control
+  // (?skin=off ends the preview); previews aren't counted. To end the test, set SPLIT to 0: everyone gets today's look.
+  (function () {
+    var SPLIT = 0.5, d = document.documentElement, v = null, preview = null;
+    try {
+      var q = /[?&]skin=([a-z-]+)/.exec(location.search);
+      if (q) { if (q[1] === 'public-notice' || q[1] === 'control') sessionStorage.setItem('auf-skin-preview', q[1]); else sessionStorage.removeItem('auf-skin-preview'); }
+      preview = sessionStorage.getItem('auf-skin-preview');
+      v = localStorage.getItem('auf-skin');
+      if (!v && !preview && SPLIT > 0 && /(^|\.)bushfiremap\.com$/.test(location.hostname)) {
+        var seen = localStorage.getItem('auf-prefs3') || localStorage.getItem('auf-theme') || /(^|;\s*)ph_phc_\w+_posthog=/.test(document.cookie);
+        v = seen ? 'excluded' : Math.random() < SPLIT ? 'public-notice' : 'control';
+        localStorage.setItem('auf-skin', v);
+      }
+    } catch (e) { /* storage blocked: today's look, not counted */ }
+    if (!(SPLIT > 0)) v = null;
+    if (preview) { v = preview; d.setAttribute('data-skin-preview', ''); }
+    if (v !== 'public-notice' && v !== 'control') return;
+    d.setAttribute('data-skin', v);
+    if (v !== 'public-notice') return;
+    d.classList.add('pn');
+    var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;700;800&display=swap';
+    document.head.appendChild(l);
+  })();
+</script>
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="/assets/favicon-48.png" type="image/png" sizes="48x48">
 <link rel="icon" href="/assets/favicon-192.png" type="image/png" sizes="192x192">
@@ -33,6 +62,7 @@
   (function () {
     var POSTHOG_KEY = 'phc_rvkR3vjpdScbwkJCGj8ByvjbCK5fPoRkx5QMuU58eHao';
     if (!/^phc_/.test(POSTHOG_KEY) || !/(^|\.)bushfiremap\.com$/.test(location.hostname)) return;
+    var root = document.documentElement, skin = root.hasAttribute('data-skin-preview') ? null : root.getAttribute('data-skin');
     !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",r=function(){var x=t.getElementsByTagName("script")[0];x.parentNode.insertBefore(p,x)},"complete"===t.readyState?r():window.addEventListener("load",function(){window.requestIdleCallback?requestIdleCallback(r,{timeout:4e3}):setTimeout(r,1)});var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],Object.defineProperty(u,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e}}),Object.defineProperty(u.people,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(){return u.toString(1)+".people (stub)"}}),o="init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagResult isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
     posthog.init(POSTHOG_KEY, {
       api_host: 'https://us.i.posthog.com',
@@ -50,13 +80,18 @@
       disable_surveys: true,              // no surveys: skip the 48 KB surveys.js download
       before_send: function (e) {         // Web analytics paths: '/fire/nsw:123' instead of '/' for every event
         try { var u = e && e.properties && e.properties.$current_url, i = u ? u.indexOf('#/') : -1; if (i > 0) e.properties.$pathname = decodeURIComponent(u.slice(i + 1).split('?')[0]); } catch (x) { /* keep the event */ }
+        if (skin && e && e.properties) e.properties['$feature/site-skin'] = skin; // skin test: set last, so nothing else can overwrite it
         return e;
       },
     });
+    // Skin test: every event says which look the visitor sees, and skin_exposed (once per page load) is the experiment's
+    // exposure event. Previews aren't counted.
+    if (skin) posthog.capture('skin_exposed', { '$feature/site-skin': skin });
   })();
 </script>
 </head>
 <body>
+<p class="zero-strip"><strong>In an emergency, call Triple Zero (000).</strong> Follow advice from your state fire agency and emergency broadcaster.</p>
 <header class="masthead">
   <nav class="nav-left" aria-label="Primary">
     <button class="burger" id="burger" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="menu"><span></span><span></span><span></span></button>

@@ -38,6 +38,7 @@ The build's log lives on the live site (`/data/fires.json`), and each run reads 
 | --- | --- |
 | `src/app.js`, `src/app.css` | The app: data adapters, map, views and router |
 | `templates/page.html` | Page shell shared by every page |
+| `src/skins/public-notice.css` | The "Public Notice" look for the skin test (below). The build appends it to `app.css`; its rules apply only when the page's first script puts `class="pn"` on `<html>` |
 | `tools/state-text.mjs` | Hand-written text for each state page, from facts checked on the agencies' own pages; re-check before each season |
 | `tools/share-images.mjs` | Draws the 1200 × 630 share images (home, states, indexed fires) with `@resvg/resvg-js`; `--brand` redraws `public/assets/og-image.png` |
 | `tools/data/states.json` | Simplified state outlines for the share images (ABS ASGS 2021, CC BY 4.0) |
@@ -58,6 +59,15 @@ GitHub Actions builds and deploys the site on every push to `main`, and every 15
 GitHub Pages must be set to deploy from GitHub Actions: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 
 > **Not for safety-of-life decisions.** This site compiles official feeds automatically. Data may be delayed or incomplete. Always follow advice from your state fire agency and emergency broadcaster. In an emergency call **000**.
+
+## Skin test
+
+An A/B test of today's look against the "Public Notice" look (option 01 of the design review), measured in PostHog as the experiment `site-skin` with variants `control` and `public-notice`.
+
+- **Assignment:** the first script in `templates/page.html` puts each new visitor on bushfiremap.com in one arm at random, before the page paints, and saves it in the browser (`auf-skin`), so the visitor keeps the same look on every page and visit. People who had visited before the test began (a PostHog cookie or saved site settings) keep today's look and aren't counted. Localhost never assigns anyone.
+- **Reporting:** every PostHog event carries `$feature/site-skin`, and `skin_exposed` (once per page load) is the experiment's exposure event. The experiment's own feature flag isn't read by the site.
+- **Preview:** add `?skin=public-notice` or `?skin=control` to any URL to see that look in the current tab (`?skin=off` ends it). Previews are never counted or assigned.
+- **Ending it:** set `SPLIT` to `0` in that script and everyone gets today's look. To ship or drop the look for good, remove `src/skins/public-notice.css`, the line in `tools/build.mjs` that appends it, the two skin scripts and the `zero-strip` line in the template, and the code marked "skin test" in `src/app.js`.
 
 ## Data sources
 
