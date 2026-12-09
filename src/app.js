@@ -3399,7 +3399,10 @@ AUF.util = (function () {
   const STATUS_RANK = { out_of_control: 3, being_controlled: 2, unknown: 1, under_control: 0 };
   const STATUS_TXT = { out_of_control: 'Out of control', being_controlled: 'Being controlled', under_control: 'Under control', unknown: 'Status not given' };
   const ALERT_TXT = { emergency: 'Emergency Warning', watch_act: 'Watch and Act', advice: 'Advice' };
-  const AWS_COL = { emergency: '#d2232a', watch_act: '#f07f00', advice: '#f2cd00' };
+  // Skin test (templates/page.html): true when this visitor sees the "Public Notice" look, which uses the official
+  // Australian Warning System colours and moves a few page parts (src/skins/public-notice.css).
+  const PN = document.documentElement.classList.contains('pn');
+  const AWS_COL = PN ? { emergency: '#d50032', watch_act: '#ff7f00', advice: '#ffd400' } : { emergency: '#d2232a', watch_act: '#f07f00', advice: '#f2cd00' };
   const KIND_TXT = { bushfire: 'bushfire', grassfire: 'grass fire', planned: 'planned burn', other_veg: 'vegetation fire' };
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
@@ -4178,7 +4181,7 @@ AUF.util = (function () {
     const ws = allWarnings(st); if (!ws.length) return '';
     const shown = S.warnAll ? ws : ws.slice(0, 6);
     return `<section class="section" id="warnings"><h2 class="big-h">Current warnings</h2><p class="big-sub">Australian Warning System alerts issued by fire agencies${st ? ' in ' + STATE_NAME[st] : ''}, highest level first.</p>
-      <div class="warnlist">${shown.map(w => `<a class="wrow" href="${w.href}">${awsSvg(w.alert, 26)}<span><span class="t">${esc(w.title)}</span><span class="s"><span class="stag">${w.state}</span>${esc(ALERT_TXT[w.alert])}${w.sub ? ' · ' + esc(String(w.sub).slice(0, 110)) : ''}</span></span><span class="when">${esc(rel(w.updated))}</span></a>`).join('')}</div>
+      <div class="warnlist">${shown.map(w => `<a class="wrow ${w.alert}" href="${w.href}">${awsSvg(w.alert, 26)}<span><span class="t">${esc(w.title)}</span><span class="s"><span class="stag">${w.state}</span>${esc(ALERT_TXT[w.alert])}${w.sub ? ' · ' + esc(String(w.sub).slice(0, 110)) : ''}</span></span><span class="when">${esc(rel(w.updated))}</span></a>`).join('')}</div>
       ${ws.length > shown.length ? `<p style="text-align:center;margin-top:14px"><button type="button" class="linkbtn" id="warnall">Show all ${ws.length} warnings</button></p>` : ''}</section>`;
   }
   function tfbLine() {
@@ -4208,9 +4211,10 @@ AUF.util = (function () {
         <div class="counts">${s === 'NT' ? `<span>Satellite only · <b>${hsN == null ? '…' : hsN.toLocaleString('en-AU')}</b> hotspots</span>` : `<span><b>${a.length}</b> active</span><span><b>${w.length}</b> warning${w.length === 1 ? '' : 's'}</span><span><b>${hsN == null ? '…' : hsN.toLocaleString('en-AU')}</b> hotspots</span>`}</div>
         <div class="lg">${s === 'NT' ? 'No public incident feed. See PFES for official info.' : st && st.state === 'err' ? '<span style="color:var(--em-ink)">Feed unavailable</span>' : big ? `Largest: <strong>${esc(prettyName(big.name))}</strong> · ${esc(fmtHa(big.sizeHa))} ha` : a.length ? 'Sizes not yet reported' : 'No active fires listed'}${tfb ? ` · <span style="color:var(--em-ink);font-weight:700">${banNoun(s)}</span>` : ''}</div></a>`;
     }).join('');
+    const strip = `<div class="alertstrip">${stat(lv('emergency'), 'Emergency Warnings', awsSvg('emergency', 26))}${stat(lv('watch_act'), 'Watch and Act', awsSvg('watch_act', 26))}${stat(lv('advice'), 'Advice', awsSvg('advice', 26))}${stat(hs, 'Satellite hotspots in the last 24 h')}</div>`;
+    // Skin test: the Public Notice look leads with the warning counts, above the map.
     return `<div class="home-top"><h1>Australia bushfire map</h1><span>Active fires, warnings and satellite hotspots</span></div>
-      ${mapCard({})}
-      <div class="alertstrip">${stat(lv('emergency'), 'Emergency Warnings', awsSvg('emergency', 26))}${stat(lv('watch_act'), 'Watch and Act', awsSvg('watch_act', 26))}${stat(lv('advice'), 'Advice', awsSvg('advice', 26))}${stat(hs, 'Satellite hotspots in the last 24 h')}</div>
+      ${PN ? strip : ''}${mapCard({})}${PN ? '' : strip}
       ${tfbLine()}
       <section class="section" id="top-fires"><h2 class="big-h">Top active fires</h2><p class="big-sub">The largest fires burning in Australia, ranked by known size.</p>${rankTable(null)}</section>
       ${warnList(null)}
@@ -4285,7 +4289,7 @@ AUF.util = (function () {
         <div class="statusbar"><div class="k">${c === 'planned' ? 'Burn status' : 'Status'}</div>
           <div class="sbrow"><span class="lab ${stCls(f)}">${esc(statusLabel(f))}</span><div><div class="steps" style="--sfill:${sfill}">${[1, 2, 3].map(i => `<i class="${i <= steps ? 'on' : ''}"></i>`).join('')}</div><div class="steplabels"><span>Out of control</span><span>Being controlled</span><span>Under control</span></div></div></div></div>
       </div>
-      ${f.headline || f.body ? `<div class="warncard ${f.alert || ''}">${f.headline ? `<h3>${esc(f.headline)}</h3>` : ''}${f.body ? `<div class="wtxt">${esc(f.body)}</div>` : ''}<div class="wsrc">As published by ${esc(ad.label || f.source)}${f.updated ? ' · ' + esc(fmtTime(f.updated, f.state)) : ''}</div></div>` : ''}
+      ${f.headline || f.body ? `<div class="warncard ${f.alert || ''}">${PN && f.alert && f.headline ? `<div class="badges"><span class="badge aws ${f.alert}">${awsSvg(f.alert, 16)}${esc(f.alertLabel || ALERT_TXT[f.alert])}</span></div>` /* skin test: the level leads the warning band */ : ''}${f.headline ? `<h3>${esc(f.headline)}</h3>` : ''}${f.body ? `<div class="wtxt">${esc(f.body)}</div>` : ''}<div class="wsrc">As published by ${esc(ad.label || f.source)}${f.updated ? ' · ' + esc(fmtTime(f.updated, f.state)) : ''}</div></div>` : ''}
       ${linkedW.map(w => `<div class="warncard ${w.alert}"><div class="badges"><span class="badge aws ${w.alert}">${awsSvg(w.alert, 16)}${esc(w.alertLabel || ALERT_TXT[w.alert])}</span></div>${w.title ? `<h3>${esc(w.title)}</h3>` : ''}${w.body ? `<div class="wtxt">${esc(w.body)}</div>` : ''}<div class="wsrc">Also issued for this fire by ${esc(ad.label || f.source)}${w.updated ? ' · ' + esc(fmtTime(w.updated, w.state)) : ''} · <a href="${warnHref(w)}">Warning area map</a></div></div>`).join('')}
       <div class="firemap">${mapCard({ st: null, short: true, noChips: true })}</div>
       <div class="divider"><span>Environment</span></div>
@@ -4991,7 +4995,11 @@ AUF.util = (function () {
   // Collapse the menu and park focus on the burger first, so closing the dialog returns focus to a visible control.
   $('#about').onclick = openSources; $('#foot-sources-btn').onclick = openSources; $('#menu-sources').onclick = () => { closeMenu(); $('#burger').focus(); openSources(); };
   $('#srcclose').onclick = () => { const d = $('#sources'); if (d.close) d.close(); else d.removeAttribute('open'); };
-  $('#burger').onclick = () => { const m = $('#menu'); m.hidden = !m.hidden; $('#burger').setAttribute('aria-expanded', String(!m.hidden)); };
+  $('#burger').onclick = () => {
+    const m = $('#menu'); m.hidden = !m.hidden; $('#burger').setAttribute('aria-expanded', String(!m.hidden));
+    // Skin test: the Public Notice look has an emergency strip above the masthead, so open the menu right under it.
+    if (PN && !m.hidden) m.style.top = Math.max(0, $('.masthead').getBoundingClientRect().bottom) + 'px';
+  };
   document.querySelectorAll('[data-theme-set]').forEach(b => b.onclick = () => setTheme(b.dataset.themeSet));
   (() => { let t = 'system'; try { t = localStorage.getItem('auf-theme') || 'system'; } catch (e) { /* ignore */ } document.querySelectorAll('[data-theme-set]').forEach(b => b.setAttribute('aria-pressed', b.dataset.themeSet === t)); })();
   window.addEventListener('hashchange', onRoute);

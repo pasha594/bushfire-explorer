@@ -37,7 +37,10 @@ const write = (p, s) => { mkdirSync(dirname(join(OUT, p)), { recursive: true });
 rmSync(OUT, { recursive: true, force: true });
 cpSync(join(ROOT, 'public'), OUT, { recursive: true });
 cpSync(join(ROOT, 'src/app.js'), join(OUT, 'app.js'));
-cpSync(join(ROOT, 'src/app.css'), join(OUT, 'app.css'));
+// The skin test's stylesheet rides at the end of app.css: its rules apply only to visitors the page's first script puts
+// on that look, and shipping it in the page's own stylesheet means it can't arrive after the page has painted.
+const APP_CSS = read('src/app.css') + '\n' + read('src/skins/public-notice.css');
+write('app.css', APP_CSS);
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // Titles follow the audit's section 7 rules: about 50 to 60 characters, no counts or clock times. The app's own copy
@@ -317,7 +320,7 @@ ${EMERGENCY}
 </section>
 </div>`;
 
-const ASSET_V = createHash('sha1').update(read('src/app.js')).update(read('src/app.css')).digest('hex').slice(0, 10);
+const ASSET_V = createHash('sha1').update(read('src/app.js')).update(APP_CSS).digest('hex').slice(0, 10);
 const TEMPLATE = read('templates/page.html');
 const page = (headHtml, mainHtml) => TEMPLATE.replace('{{HEAD}}', headHtml).replace('{{MAIN}}', mainHtml).replace(/\{\{V\}\}/g, ASSET_V);
 const FIRES = LOG ? buildFirePages(LOG, { esc, page, head, ORIGIN, WEBSITE, webPage, MAP_PLACEHOLDER, NOSCRIPT, EMERGENCY, SITE, shareFor: fireShare }) : null;
