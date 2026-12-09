@@ -68,6 +68,7 @@ GitHub Pages must be set to deploy from GitHub Actions: **Settings → Pages →
 | Satellite hotspots | Geoscience Australia, DEA Hotspots (fallback: NASA FIRMS) · burnt areas in northern Australia: NAFI, Charles Darwin University |
 | Fire danger ratings | Australian Fire Danger Rating System, Bureau of Meteorology data via Esri Australia · state Total Fire Ban feeds |
 | Weather and air quality | [Open-Meteo](https://open-meteo.com) (CC BY 4.0), including CAMS air quality |
+| Map overlays | Rain radar: [RainViewer](https://www.rainviewer.com/api.html) (Bureau of Meteorology radars) · smoke: Himawari-9 visible imagery (JMA) from [NASA GIBS](https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api) · wind: [Open-Meteo](https://open-meteo.com) (CC BY 4.0) |
 | Location context and map search | Australian Bureau of Statistics (ASGS, including suburbs and localities and postcode areas for the map search box, and urban centres for fire pages' nearest town), NVIS vegetation and CAPAD protected areas (DCCEEW) |
 | Fire pages | NSW RFS feeds; [Queensland Fire Department current bushfire incidents](https://www.data.qld.gov.au/dataset/queensland-fire-and-rescue-current-bushfire-incidents) (open data, CC BY 4.0) |
 | Base map | [OpenFreeMap](https://openfreemap.org) (© OpenMapTiles, data © OpenStreetMap contributors), shaded relief from AWS Terrain Tiles (Mapzen); satellite view: [EOxCloudless](https://cloudless.eox.at) 2025 by EOX IT Services GmbH (contains modified Copernicus Sentinel data; CC BY-NC-SA 4.0) |

@@ -3274,6 +3274,87 @@ AUF.util = (function () {
   };
 })();
 
+// ===== mod-wxmap.js =====
+// Map overlays for rain, wind and smoke. All three are free, need no key and allow browser requests (CORS '*').
+// - Rain radar: RainViewer's composite of the Bureau of Meteorology radars, as map tiles: the newest of its last 2 hours
+//   of 10-minute frames. Tiles stop at zoom 7 (zoom 8 and up return a "Zoom Level Not Supported" picture), so the app
+//   stretches zoom 7 tiles when zoomed in. Colour scheme 2 (Universal Blue) is the only one RainViewer offers.
+// - Smoke: NASA GIBS tiles of Himawari-9's visible band (red, 0.64 µm, 1 km, every 10 minutes, zoom 7 at most). Smoke
+//   shows as grey haze and cloud as bright white; the image is dark at night. GIBS names the frame it served in a
+//   layer-time-actual response header, which it exposes to browsers.
+// - Wind: Open-Meteo's current 10 m wind for a grid of points, drawn as arrows. A many-point request uses more of the
+//   viewer's free daily allowance than one point, so values are kept for 15 minutes and the grid is sized to the screen.
+(function () {
+  const RV = 'https://api.rainviewer.com/public/weather-maps.json';
+  const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/Himawari_AHI_Band3_Red_Visible_1km/default/';
+  const GIBS_TMS = '/GoogleMapsCompatible_Level7/{z}/{y}/{x}.png';
+  const WX = 'https://api.open-meteo.com/v1/forecast';
+  const FRAME_TTL = 4 * 60e3, WIND_TTL = 15 * 60e3, WIND_BATCH = 200;
+  const memo = {};
+  function once(key, ttl, fn) { // a failed request is dropped so the next call retries
+    const e = memo[key];
+    if (e && Date.now() - e.at < ttl) return e.p;
+    const n = memo[key] = { at: Date.now(), p: fn() };
+    n.p.catch(() => { if (memo[key] === n) delete memo[key]; });
+    return n.p;
+  }
+  // Newest frame of each tile overlay: { at: epoch ms of the image, tiles: Leaflet URL template, maxNativeZoom }.
+  const radar = () => once('radar', FRAME_TTL, async () => {
+    const r = await fetch(RV, { cache: 'no-store' });
+    if (!r.ok) throw new Error('RainViewer HTTP ' + r.status);
+    const j = await r.json(), past = (j.radar && j.radar.past) || [], f = past[past.length - 1];
+    if (!f || !j.host) throw new Error('RainViewer listed no radar frames');
+    return { at: f.time * 1000, tiles: j.host + f.path + '/256/{z}/{x}/{y}/2/1_0.png', maxNativeZoom: 7 }; // smoothed, no snow colours
+  });
+  // Ask for the world tile at the 'default' (newest) time, read which frame GIBS served, then pin every tile to that
+  // frame so a half-loaded map never mixes two images.
+  const smoke = () => once('smoke', FRAME_TTL, async () => {
+    const r = await fetch(GIBS + 'default' + GIBS_TMS.replace('{z}/{y}/{x}', '0/0/0'), { cache: 'no-store' });
+    if (!r.ok) throw new Error('NASA GIBS HTTP ' + r.status);
+    const t = r.headers.get('layer-time-actual');
+    if (!t || isNaN(Date.parse(t))) throw new Error('NASA GIBS gave no image time');
+    return { at: Date.parse(t), tiles: GIBS + t + GIBS_TMS, maxNativeZoom: 7 };
+  });
+  // points: [[lat, lon]] on a fixed grid (so pans reuse values). Returns [{ lat, lon, kmh, dir, gust, at }], where dir
+  // is the direction the wind blows from, in degrees, and at is the model time (epoch ms).
+  const windCache = new Map();
+  async function wind(points) {
+    const now = Date.now(), key = (p) => p[0] + ',' + p[1];
+    for (const [k, v] of windCache) if (now - v.t >= WIND_TTL) windCache.delete(k);
+    const need = points.filter(p => !windCache.has(key(p)));
+    for (let i = 0; i < need.length; i += WIND_BATCH) {
+      const part = need.slice(i, i + WIND_BATCH);
+      const qs = 'latitude=' + part.map(p => p[0]).join(',') + '&longitude=' + part.map(p => p[1]).join(',') +
+        '&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh&timezone=UTC';
+      const r = await fetch(WX + '?' + qs);
+      let j = await r.json().catch(() => null);
+      if (!r.ok || !j || j.error) throw new Error('Open-Meteo ' + ((j && j.reason) || 'HTTP ' + r.status));
+      if (!Array.isArray(j)) j = [j]; // one point comes back as an object, several as a list in the same order
+      part.forEach((p, n) => {
+        const c = j[n] && j[n].current, ok = c && c.wind_speed_10m != null && c.wind_direction_10m != null;
+        windCache.set(key(p), { t: now, v: ok ? { kmh: c.wind_speed_10m, dir: c.wind_direction_10m, gust: c.wind_gusts_10m, at: Date.parse(c.time + 'Z') } : null });
+      });
+    }
+    return points.map(p => { const c = windCache.get(key(p)); return c && c.v ? Object.assign({ lat: p[0], lon: p[1] }, c.v) : null; }).filter(Boolean);
+  }
+
+  AUF.modules.wxmap = {
+    radar, smoke, wind,
+    attribution: 'Rain radar: RainViewer (Bureau of Meteorology radars) · Smoke: Himawari-9 imagery (JMA) via NASA GIBS · Wind: Open-Meteo.com (CC BY 4.0)',
+    // Map credits, shown in the map's "i" panel while an overlay is on.
+    credit: {
+      radar: 'Rain radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>',
+      smoke: 'Himawari-9 imagery (JMA) via <a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a>',
+      wind: 'Wind: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)',
+    },
+    sources: [
+      { name: 'RainViewer weather maps API', url: 'https://www.rainviewer.com/api.html' },
+      { name: 'NASA GIBS (Himawari-9 AHI visible band)', url: 'https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api' },
+      { name: 'Open-Meteo Forecast API', url: 'https://open-meteo.com/en/docs' },
+    ],
+  };
+})();
+
 // ===== app.js =====
 // App core: routing (home / state / fire), one shared Leaflet map, refresh loop. Consumes AUF.adapters + AUF.modules (CONTRACT.md).
 // Layout follows fires.cornea.is: national map + ranked "Top active fires" + by-state cards; state page; per-fire page.
@@ -3482,6 +3563,9 @@ AUF.util = (function () {
   // Base map: a plain look (muted land, quiet labels, shaded relief) that follows the page theme, like cornea's.
   ['danger', 'extents', 'warnings', 'hotspots', 'nearhot', 'labels'].forEach((p, i) => { map.createPane(p); map.getPane(p).style.zIndex = 380 + i * 10; });
   map.getPane('labels').style.pointerEvents = 'none';
+  map.createPane('wx'); map.getPane('wx').style.zIndex = 385; // rain radar and smoke: above fire danger, under perimeters
+  // Wind arrows sit above the hotspot canvases, which would otherwise take their clicks, and under the place labels.
+  map.createPane('wind'); map.getPane('wind').style.zIndex = 425;
   // Light and dark: OpenFreeMap vector tiles (OpenStreetMap data; free, no key, no usage limits) drawn by MapLibre GL
   // through the maplibre-gl-leaflet bridge, with shaded relief from the AWS Terrain Tiles open dataset. MapLibre
   // (~280 KB compressed) is fetched only when a light or dark map is first shown, after the page has painted.
@@ -3561,6 +3645,7 @@ AUF.util = (function () {
   // Every fire and warning gets its own pin at every zoom (no grouping); pin z-order puts warnings and active fires on top.
   // L_place holds the searched-place pin, which outlives redraws.
   const L_danger = L.layerGroup().addTo(map), L_ext = L.layerGroup().addTo(map), L_warn = L.layerGroup().addTo(map), L_hot = L.layerGroup().addTo(map), L_near = L.layerGroup().addTo(map), L_fires = L.layerGroup().addTo(map), L_pins = L.layerGroup().addTo(map), L_place = L.layerGroup().addTo(map);
+  const L_wind = L.layerGroup().addTo(map); // wind arrows, kept across redraws
   // Satellite is the default view each visit; the Satellite switch turns it off for the plain light or dark map.
   let scarLayer = null, satOn = true;
   setBase();
@@ -3650,6 +3735,7 @@ AUF.util = (function () {
     if (force || now - S.hotspotsAt >= HOTSPOT_MS) loadHotspots();
     if (force || now - S.extentsAt >= EXTENT_MS) loadExtents();
     if (force || now - S.tfbAt >= TFB_MS) loadTfb();
+    if (WX_LABEL[S.ui.overlay]) drawWx(); // new radar and satellite frames every 10 minutes; cached for 4
     S.nextTick = now + TICK_MS;
   }
   function rebuild() {
@@ -3975,20 +4061,33 @@ AUF.util = (function () {
     const label = `Colour key: burnt areas are coloured by the month they burnt, ${n > 1 ? 'January to ' : ''}${MONTH_NAMES[n - 1]}`;
     return `<span class="lg-scar"><span>Burnt in</span><span class="scarbar" role="img" aria-label="${esc(label)}">${SCAR_MONTHS.slice(0, n).map(([bg, ink], i) => `<i style="background:${bg};color:${ink}" title="${MONTH_NAMES[i]}" aria-hidden="true">${MONTH_NAMES[i][0]}</i>`).join('')}</span><span class="lg-note">Northern Australia · NAFI</span></span>`;
   }
+  // Rain colours: RainViewer's Universal Blue scheme from 15 to 50 dBZ, then its hail pink (from its published colour table).
+  const RAIN_KEY = ['#88ddee', '#00a3e0', '#0077aa', '#005588', '#ffee00', '#ffaa00', '#ff4400', '#c10000', '#ff77ff'];
+  // Wind arrows: [up to km/h, fill, label ink].
+  const WIND_BANDS = [[10, '#78b4dc', '#1d1a10'], [20, '#50aa96', '#1d1a10'], [30, '#ffdc50', '#1d1a10'], [40, '#ff9628', '#1d1a10'], [60, '#e63c32', '#fff'], [80, '#aa2882', '#fff'], [Infinity, '#6e1450', '#fff']];
+  const WX_LABEL = { radar: 'Rain radar', wind: 'Wind', smoke: 'Smoke (satellite)' };
+  const wxNote = {}; // overlay -> "Radar at 3:40 pm AEDT, 5 min ago", filled in once the overlay has loaded
+  function wxLegend(kind) {
+    const when = `<span class="lg-note" data-wxnote="${kind}">${esc(wxNote[kind] || 'Loading…')}</span>`;
+    if (kind === 'radar') return `<span class="lg-wx"><span>Rain: light</span><span class="wxbar" role="img" aria-label="Colour key: light rain is pale blue, moderate rain dark blue, heavy rain yellow to red, hail pink">${RAIN_KEY.map(c => `<i style="background:${c}" aria-hidden="true"></i>`).join('')}</span><span>heavy</span>${when}</span>`;
+    if (kind === 'wind') return `<span class="lg-wx"><span>Wind, km/h</span><span class="wxbar" role="img" aria-label="Colour key: arrows are pale blue under 10 km/h, teal from 10, yellow from 20, orange from 30, red from 40, purple from 60 and dark purple from 80 km/h">${WIND_BANDS.map(([, bg, ink], i) => `<i style="background:${bg};color:${ink}" aria-hidden="true">${i ? WIND_BANDS[i - 1][0] : 0}</i>`).join('')}</span><span>Arrows point the way the wind blows.</span>${when}</span>`;
+    return `<span class="lg-wx"><span>Smoke shows as grey haze, cloud as bright white. Daylight only.</span>${when}</span>`;
+  }
   function mapCard(opts) {
     const o = S.ui;
     const st = opts.st;
     const n = { active: 0, controlled: 0, planned: 0 };
     S.fires.forEach(f => { if (!st || f.state === st) n[cat(f)]++; });
-    const overlayOpts = [['hotspots', 'Hotspots'], ['danger', 'Fire danger'], ['scars', 'Burnt areas this year (N. Aust.)'], ['none', 'Basemap']].map(([v, l]) => `<option value="${v}"${o.overlay === v ? ' selected' : ''}>${l}</option>`).join('');
+    const overlayOpts = [['hotspots', 'Hotspots'], ['danger', 'Fire danger'], ['radar', WX_LABEL.radar], ['wind', WX_LABEL.wind], ['smoke', WX_LABEL.smoke], ['scars', 'Burnt areas this year (N. Aust.)'], ['none', 'Basemap']].map(([v, l]) => `<option value="${v}"${o.overlay === v ? ' selected' : ''}>${l}</option>`).join('');
     const dayBtns = o.overlay === 'danger' ? `<div class="daypick"><span class="lbl">Fire danger for</span>${[1, 2, 3, 4].map(d => `<button type="button" data-day="${d}" aria-pressed="${o.dangerDay === d}">${['Today', 'Tomorrow', 'Day 3', 'Day 4'][d - 1]}</button>`).join('')}</div>` : '';
     const warnKey = `<span>${awsSvg('advice', 14)}Advice</span><span>${awsSvg('watch_act', 14)}Watch and Act</span><span>${awsSvg('emergency', 14)}Emergency</span>`;
     const legend = o.overlay === 'danger'
       ? ['Moderate', 'High', 'Extreme', 'Catastrophic'].map(r => `<span><i style="background:${M.danger ? M.danger.ratingColor(r) : '#ccc'}"></i>${r}</span>`).join('')
       : o.overlay === 'scars' ? scarLegend() + warnKey
+      : WX_LABEL[o.overlay] ? wxLegend(o.overlay) + warnKey
       : warnKey + (o.overlay === 'hotspots' ? '<span><i style="background:var(--hot1);border-radius:50%"></i>Hotspot &lt;3 h</span><span><i style="background:var(--hot3);border-radius:50%"></i>&lt;24 h</span><span><i style="background:#b39a76;border-radius:50%"></i>24–72 h</span>' : '');
     // Fire and warning maps have no category chips; they still get the key when an overlay needs one to be read.
-    const legendOnly = opts.noChips && (o.overlay === 'scars' || o.overlay === 'danger');
+    const legendOnly = opts.noChips && (o.overlay === 'scars' || o.overlay === 'danger' || !!WX_LABEL[o.overlay]);
     return `<div class="mapcard${opts.cls ? ' ' + opts.cls : ''}">
       <div class="mapbar"><label class="lbl" for="overlay">Overlay</label><select class="pillsel" id="overlay">${overlayOpts}</select>
         <div class="sw-row"><label class="sw" title="Mapped fire boundaries: the area burnt so far">Perimeters <input type="checkbox" id="sw-ext"${o.extents ? ' checked' : ''}></label><label class="sw">Warning areas <input type="checkbox" id="sw-warn"${o.warnAreas ? ' checked' : ''}></label><label class="sw">Satellite <input type="checkbox" id="sw-sat"${satOn ? ' checked' : ''}></label></div></div>
@@ -4368,7 +4467,7 @@ AUF.util = (function () {
     }
     // Overlays
     if (S.ui.overlay === 'hotspots' && S.hotspots) L_hot.addLayer(hotLayer(st));
-    drawDanger(); drawScars(); drawPlace();
+    drawDanger(); drawScars(); drawWx(); drawPlace();
     if (!sel || nearUid !== sel.uid) { L_near.clearLayers(); nearUid = null; } // never show another fire's hotspots
     const here = r.view === 'near' && S.near;
     if (here) {
@@ -4424,6 +4523,99 @@ AUF.util = (function () {
     if (!o) return;
     scarLayer = L.tileLayer.wms(o.url, { layers: o.layers, styles: o.styles || '', format: o.format || 'image/png', transparent: true, opacity: o.opacity || 0.7, attribution: o.attribution || '', pane: 'danger' }).addTo(map);
   }
+  // Rain radar and smoke are tile layers kept until a newer frame arrives; wind is a grid of arrows sized to the view.
+  let wxTiles = null, wxTilesKind = '', wxTilesUrl = '', wxSeq = 0, windSeq = 0, windCredit = false, windSig = '';
+  // Times in the state's own zone on state and fire pages, Sydney time on the national map.
+  const wxClock = (at) => { const r = S.route, st = r.st || (r.view === 'fire' && (S.fireByUid.get(r.uid) || {}).state);
+    return new Date(at).toLocaleTimeString('en-AU', { timeZone: U.TZ[st] || 'Australia/Sydney', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }); };
+  function setWxNote(kind, text) {
+    wxNote[kind] = text;
+    document.querySelectorAll(`[data-wxnote="${kind}"]`).forEach(el => { el.textContent = text; });
+  }
+  // Sun height in degrees (low-precision almanac formula, good to about a degree): the visible image is dark at night.
+  function sunAlt(lat, lon, ms) {
+    const r = Math.PI / 180, d = (ms - 946728000000) / 864e5; // days from 1 Jan 2000, 12:00 UTC
+    const g = (357.529 + 0.98560028 * d) * r, l = (280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r, e = (23.439 - 3.6e-7 * d) * r;
+    const dec = Math.asin(Math.sin(e) * Math.sin(l)), ra = Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l));
+    const ha = (280.46061837 + 360.98564736629 * d + lon) * r - ra;
+    return Math.asin(Math.sin(lat * r) * Math.sin(dec) + Math.cos(lat * r) * Math.cos(dec) * Math.cos(ha)) / r;
+  }
+  function dropWxTiles() { if (wxTiles) map.removeLayer(wxTiles); wxTiles = null; wxTilesKind = wxTilesUrl = ''; }
+  async function drawWx() {
+    const kind = S.ui.overlay, seq = ++wxSeq;
+    if (wxTilesKind !== kind) dropWxTiles();
+    // The visible band is a black-and-white photo: screened onto a dark or satellite map only its bright smoke and
+    // cloud show; on the light map it's drawn as is.
+    const screen = kind === 'smoke' && baseKey !== 'light';
+    map.getPane('wx').style.mixBlendMode = screen ? 'screen' : 'normal';
+    drawWind();
+    if ((kind !== 'radar' && kind !== 'smoke') || !M.wxmap) return;
+    try {
+      const f = await M.wxmap[kind]();
+      if (seq !== wxSeq || S.ui.overlay !== kind) return;
+      const c = map.getCenter(), dark = kind === 'smoke' && sunAlt(c.lat, c.lng, f.at) < -3;
+      setWxNote(kind, (kind === 'radar' ? 'Radar at ' : 'Himawari-9 image at ') + wxClock(f.at) + ', ' + rel(new Date(f.at).toISOString()) + (dark ? '. It was night there, so the image is dark until sunrise.' : ''));
+      const opacity = kind === 'radar' ? 0.85 : screen ? 1 : 0.85;
+      if (wxTiles && wxTilesUrl === f.tiles) { wxTiles.setOpacity(opacity); return; }
+      dropWxTiles();
+      wxTiles = L.tileLayer(f.tiles, { pane: 'wx', maxNativeZoom: f.maxNativeZoom, maxZoom: 18, opacity, attribution: M.wxmap.credit[kind], className: 'wx-' + kind }).addTo(map);
+      wxTilesKind = kind; wxTilesUrl = f.tiles;
+    } catch (e) {
+      if (seq !== wxSeq) return;
+      console.warn('[' + kind + ' overlay]', e); degradedOnce(kind + '_overlay', e);
+      setWxNote(kind, (kind === 'radar' ? 'Rain radar' : 'Satellite image') + ' unavailable right now');
+    }
+  }
+  // Grid points on whole multiples of a step chosen so arrows sit at least 44 px apart, over the view plus a margin,
+  // within Australia and its seas. The model grid is about 10 km, so on a zoomed-in fire map the arrows repeat nearly
+  // the same value; they're kept dense there so the fire itself always has arrows around it.
+  const WIND_STEPS = [0.01, 0.02, 0.03, 0.05, 0.075, 0.1, 0.15, 0.2, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 6, 8];
+  function windGrid() {
+    const b = map.getBounds().pad(0.1), pxPerDeg = 256 * Math.pow(2, map.getZoom()) / 360;
+    const step = WIND_STEPS.find(d => d * pxPerDeg >= 44) || 8;
+    const s = Math.max(b.getSouth(), -47), n = Math.min(b.getNorth(), -8), w = Math.max(b.getWest(), 110), e = Math.min(b.getEast(), 157);
+    const pts = [];
+    for (let i = Math.ceil(s / step); i * step <= n; i++) for (let j = Math.ceil(w / step); j * step <= e; j++) pts.push([+(i * step).toFixed(3), +(j * step).toFixed(3)]);
+    return pts.slice(0, 600);
+  }
+  function windIcon(v) {
+    const px = Math.round(16 + Math.min(v.kmh, 80) / 80 * 14), fill = WIND_BANDS.find(([max]) => v.kmh < max)[1];
+    const turn = Math.round((v.dir + 180) % 360); // Open-Meteo gives where the wind comes from; the arrow points where it goes
+    return L.divIcon({ className: 'windarrow', iconSize: [px, px], iconAnchor: [px / 2, px / 2], popupAnchor: [0, -px / 2],
+      html: `<svg width="${px}" height="${px}" viewBox="0 0 24 24" style="transform:rotate(${turn}deg)" aria-hidden="true"><path d="M12 1.5 19 11.5h-4.6V22.5H9.6V11.5H5z" fill="${fill}" stroke="rgba(20,14,8,.8)" stroke-width="1.4" stroke-linejoin="round"/></svg>` });
+  }
+  const windPopup = (v) => {
+    const from = M.weather && M.weather.compass ? M.weather.compass(v.dir) : Math.round(v.dir) + '°';
+    return `<div class="pop"><h5>${esc(from)} wind, ${Math.round(v.kmh)} km/h</h5><dl><dt>Gusts</dt><dd>${v.gust != null ? Math.round(v.gust) + ' km/h' : '—'}</dd><dt>From</dt><dd>${esc(from)} (${Math.round(v.dir)}°)</dd><dt>Time</dt><dd>${esc(wxClock(v.at))}</dd></dl><div class="meta" style="margin-top:6px">Modelled wind 10 m above the ground from Open-Meteo, not a weather station reading.</div></div>`;
+  };
+  async function drawWind() {
+    const seq = ++windSeq, on = S.ui.overlay === 'wind' && !!M.wxmap;
+    if (on !== windCredit) { map.attributionControl[on ? 'addAttribution' : 'removeAttribution'](M.wxmap.credit.wind); windCredit = on; }
+    if (!on) { L_wind.clearLayers(); windSig = ''; return; }
+    if (map.getSize().x === 0) return; // the map is parked off-page; mounting it redraws
+    try {
+      const vs = await M.wxmap.wind(windGrid());
+      if (seq !== windSeq || S.ui.overlay !== 'wind') return;
+      // Redraws and the minute tick ask again; leave the arrows (and any open popup) alone when nothing changed.
+      const sig = vs.map(v => v.lat + ',' + v.lon + ',' + v.kmh + ',' + v.dir + ',' + v.at).join(';');
+      if (sig === windSig && L_wind.getLayers().length) return;
+      windSig = sig;
+      L_wind.clearLayers();
+      vs.forEach(v => L.marker([v.lat, v.lon], { pane: 'wind', icon: windIcon(v), keyboard: false, title: (M.weather ? M.weather.compass(v.dir) : '') + ' ' + Math.round(v.kmh) + ' km/h' })
+        .bindPopup(() => windPopup(v)).addTo(L_wind));
+      const at = vs.length ? vs[0].at : null;
+      setWxNote('wind', at ? 'Modelled wind for ' + wxClock(at) : 'No wind data for this area');
+    } catch (e) {
+      if (seq !== windSeq) return;
+      console.warn('[wind overlay]', e); degradedOnce('wind_overlay', e);
+      setWxNote('wind', 'Wind unavailable right now');
+    }
+  }
+  let windMoveT = 0;
+  map.on('moveend', () => { // new arrows for the new view; the smoke note's night check follows the map centre
+    const o = S.ui.overlay; if (o !== 'wind' && o !== 'smoke') return;
+    clearTimeout(windMoveT); windMoveT = setTimeout(o === 'wind' ? drawWind : drawWx, 200);
+  });
 
   // ---------- map search: a town, suburb, postcode or coordinates, pinned with the distance to the nearest fire ----------
   // Places come from the ABS 2021 Suburbs and Localities (every named locality in Australia, ranked by population) and
@@ -4709,7 +4901,7 @@ AUF.util = (function () {
     h += row('', 'NT Fire and Rescue (NT)', null, null, 'No reusable feed. NT is covered by satellite hotspots and NAFI.', 'https://www.pfes.nt.gov.au/incidentmap');
     if (M.perimeters) h += row(S.extentErr ? 'err' : S.extents ? '' : 'loading', 'National fire perimeters (Geoscience Australia)', S.extents ? S.extents.features.length : null, S.extentsAt, esc(S.extentErr || M.perimeters.attribution || ''));
     if (M.hotspots) h += row(S.hotspotErr ? 'err' : S.hotspots ? '' : 'loading', 'Satellite hotspots (DEA Hotspots)', S.hotspots ? S.hotspots.features.length : null, S.hotspotsAt, esc(S.hotspotErr || M.hotspots.attribution || ''));
-    [['danger', 'Fire danger ratings & total fire bans'], ['weather', 'Weather & air quality'], ['context', 'Location, vegetation & land tenure']].forEach(([k, n]) => { if (M[k]) h += row('', n, null, null, esc(M[k].attribution || '')); });
+    [['danger', 'Fire danger ratings & total fire bans'], ['weather', 'Weather & air quality'], ['wxmap', 'Map overlays: rain radar, smoke & wind'], ['context', 'Location, vegetation & land tenure']].forEach(([k, n]) => { if (M[k]) h += row('', n, null, null, esc(M[k].attribution || '')); });
     body.innerHTML = h;
   }
   function openSources(e) { track('sources_opened', { from: (e && e.currentTarget && e.currentTarget.id) || 'menu', feeds_failing: AUF.adapters.filter(a => (S.adStatus[a.id] || {}).state === 'err').length }); renderSources(); const d = $('#sources'); if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }

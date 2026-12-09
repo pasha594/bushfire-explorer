@@ -114,6 +114,11 @@ main { display: block; max-width: 1120px; margin: 0 auto; padding: 28px 20px 56p
 .scarbar { display: inline-flex; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,.2); }
 .legend-inline .scarbar i { display: grid; place-items: center; width: 17px; height: 17px; margin: 0; border: 0; border-radius: 0; font: 700 10px/1 var(--sans); font-style: normal; vertical-align: 0; }
 .lg-note { color: var(--ink-3); }
+.lg-wx { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.wxbar { display: inline-flex; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,.2); }
+.legend-inline .wxbar i { display: grid; place-items: center; width: auto; min-width: 15px; height: 16px; margin: 0; border: 0; border-radius: 0; padding: 0 3px; font: 700 10px/1 var(--sans); font-style: normal; vertical-align: 0; }
+.windarrow { background: none; border: 0; }
+.windarrow svg { display: block; overflow: visible; filter: drop-shadow(0 0 1.5px rgba(255,255,255,.55)); }
 
 /* map credits: folded behind an "i" button after the first interaction (or a few seconds) */
 .leaflet-bottom.leaflet-right { display: flex; align-items: flex-end; gap: 4px; padding: 0 4px 4px 0; }
