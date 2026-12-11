@@ -64,6 +64,8 @@ GitHub Pages must be set to deploy from GitHub Actions: **Settings → Pages →
 
 An A/B test of today's look against the "Public Notice" look (option 01 of the design review), measured in PostHog as the experiment `site-skin` with variants `control` and `public-notice`.
 
+**Status: off since 11 Dec 2026.** `SPLIT` is `0`, so everyone sees today's look; it ran 9–11 Dec without a PostHog experiment being set up. The skin still works as a preview (`?skin=public-notice`). To run the test again, set `SPLIT` back to `0.5`. Visitors who were assigned earlier keep their saved arm.
+
 - **Assignment:** the first script in `templates/page.html` puts each new visitor on bushfiremap.com in one arm at random, before the page paints, and saves it in the browser (`auf-skin`), so the visitor keeps the same look on every page and visit. People who had visited before the test began (a PostHog cookie or saved site settings) keep today's look and aren't counted. Localhost never assigns anyone.
 - **Reporting:** every PostHog event carries `$feature/site-skin`, and `skin_exposed` (once per page load) is the experiment's exposure event. The experiment's own feature flag isn't read by the site.
 - **Preview:** add `?skin=public-notice` or `?skin=control` to any URL to see that look in the current tab (`?skin=off` ends it). Previews are never counted or assigned.
