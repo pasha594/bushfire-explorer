@@ -16,7 +16,7 @@
   // counted. Only bushfiremap.com assigns anyone. Preview a look in this tab with ?skin=public-notice or ?skin=control
   // (?skin=off ends the preview); previews aren't counted. To end the test, set SPLIT to 0: everyone gets today's look.
   (function () {
-    var SPLIT = 0.5, d = document.documentElement, v = null, preview = null;
+    var SPLIT = 0, d = document.documentElement, v = null, preview = null;
     try {
       var q = /[?&]skin=([a-z-]+)/.exec(location.search);
       if (q) { if (q[1] === 'public-notice' || q[1] === 'control') sessionStorage.setItem('auf-skin-preview', q[1]); else sessionStorage.removeItem('auf-skin-preview'); }
