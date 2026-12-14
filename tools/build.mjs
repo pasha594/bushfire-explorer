@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { buildFirePages, when, STATE_NAME } from './fire-pages.mjs';
 import { STATE_TEXT, REVIEWED } from './state-text.mjs';
 import { shareImage } from './share-images.mjs';
+import { transformSync } from 'esbuild';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGIN = 'https://bushfiremap.com';
@@ -36,11 +37,16 @@ const write = (p, s) => { mkdirSync(dirname(join(OUT, p)), { recursive: true });
 
 rmSync(OUT, { recursive: true, force: true });
 cpSync(join(ROOT, 'public'), OUT, { recursive: true });
-cpSync(join(ROOT, 'src/app.js'), join(OUT, 'app.js'));
+// app.js and app.css go out minified: about a third less to download and quicker for phones to parse. A source map sits
+// beside app.js so errors and DevTools still show src/app.js. No syntax is rewritten (esbuild's default target).
+const minify = (code, loader, sourcefile) => transformSync(code, { loader, minify: true, sourcefile, sourcemap: loader === 'js' ? 'external' : false });
+const APP_JS = minify(read('src/app.js'), 'js', 'src/app.js');
+write('app.js', APP_JS.code + '//# sourceMappingURL=app.js.map\n');
+write('app.js.map', APP_JS.map);
 // The skin test's stylesheet rides at the end of app.css: its rules apply only to visitors the page's first script puts
 // on that look, and shipping it in the page's own stylesheet means it can't arrive after the page has painted.
 const APP_CSS = read('src/app.css') + '\n' + read('src/skins/public-notice.css');
-write('app.css', APP_CSS);
+write('app.css', minify(APP_CSS, 'css', 'app.css').code);
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // Titles follow the audit's section 7 rules: about 50 to 60 characters, no counts or clock times. The app's own copy

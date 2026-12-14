@@ -2723,13 +2723,15 @@ AUF.util = (function () {
   // ---- national layer ----
   async function national(opts) {
     opts = opts || {};
-    const hours = clamp(opts.hours, 1, 72, 24), live = opts.live !== false, now = Date.now(), errors = [];
+    // opts.after: leave out the newest `after` hours (the app adds 24–72 h to a 24 h set it already has). The Himawari
+    // live subset is the newest few hours, so it comes only without `after`. The NASA FIRMS fallback ignores `after`.
+    const hours = clamp(opts.hours, 1, 72, 24), after = clamp(opts.after, 0, hours - 1, 0), live = opts.live !== false && !after, now = Date.now(), errors = [];
     // Rows come newest first, so the cap must cover the whole window or the oldest detections silently drop out.
     // ~37k rows (duplicates included) in a busy 72 h window → allow 60k for 72 h (~0.9 MB gzipped).
     const cap = opts.cap || (hours > 24 ? NATIONAL_CAP * 3 : NATIONAL_CAP);
     const base = 'australian_state IS NOT NULL AND hours_since_hotspot<'; // hours_since_hotspot is computed at query time
     const [polar, ahi] = await Promise.all([
-      wfs(base + hours + ' AND ' + POLAR, cap).catch(e => { errors.push('DEA: ' + e.message); return null; }),
+      wfs(base + hours + (after ? ' AND hours_since_hotspot>=' + after : '') + ' AND ' + POLAR, cap).catch(e => { errors.push('DEA: ' + e.message); return null; }),
       live ? wfs(base + Math.min(hours, LIVE_H) + ' AND ' + AHI, 5000).catch(e => { errors.push('DEA Himawari: ' + e.message); return null; }) : null,
     ]);
     let features, source, matched = null, rows = 0;
@@ -3649,18 +3651,70 @@ AUF.util = (function () {
     return g;
   }
   // Satellite: EOxCloudless 2025, a cloud-free Sentinel-2 mosaic (10 m; free for non-commercial use, CC BY-NC-SA 4.0),
-  // with OpenFreeMap place labels (the dark style's label layers only) drawn above the fire overlays.
+  // with the site's own town names drawn above the fire overlays.
   const EOX_ATTR = '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025)';
-  const labelsOnly = () => fetch(OFM + 'dark').then(r => { if (!r.ok) throw new Error('style HTTP ' + r.status); return r.json(); })
-    .then(st => Object.assign(st, { layers: st.layers.filter(l => l.type === 'symbol' && l.layout && l.layout['text-field']) // text labels only, white on a dark halo so they read over imagery
-      .map(l => Object.assign(l, { paint: Object.assign({}, l.paint, { 'text-color': '#ffffff', 'text-halo-color': 'rgba(0,0,0,0.8)', 'text-halo-width': 1.4 }) })) }));
+  // Town names over the satellite map: ABS Urban Centres and Localities (2021 census), white on a dark halo. They replace
+  // OpenFreeMap's label layers, which needed MapLibre plus about 1.5 MB of vector tiles, icons and glyphs before one name
+  // showed. The capitals are written in here, so the national view needs no download; the other ~1,700 towns
+  // (/data/towns.json from tools/towns.mjs, ~26 KB compressed) load the first time the map is zoomed in far enough to
+  // show them. The further in, the smaller the towns shown; a name that would overlap a bigger town's is left out.
+  const CAPITALS = [['Sydney', 151.207, -33.868, 4697472, 1], ['Melbourne', 144.963, -37.814, 4585183, 1], ['Brisbane', 153.026, -27.469, 2287954, 1],
+    ['Perth', 115.861, -31.952, 2043586, 1], ['Adelaide', 138.601, -34.929, 1244640, 1], ['Canberra', 149.128, -35.282, 452537, 1],
+    ['Hobart', 147.327, -42.882, 197383, 1], ['Darwin', 130.842, -12.463, 122184, 1]]; // same rows as the top of towns.json
+  const townMinPop = (z) => z >= 10 ? 0 : z >= 9 ? 1000 : z >= 8 ? 2000 : z >= 7 ? 5000 : z >= 6 ? 15000 : z >= 5 ? 50000 : null; // null: capitals only
+  let towns = null, townsReq = null, townsFailAt = 0;
+  function loadTowns() {
+    if (towns || townsReq || Date.now() - townsFailAt < 60000) return townsReq;
+    townsReq = fetch('/data/towns.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(t => { towns = t; }, e => { townsFailAt = Date.now(); console.warn('[towns]', e); })
+      .then(() => { townsReq = null; });
+    return townsReq;
+  }
+  const TownLabels = L.Layer.extend({
+    options: { pane: 'labels', attribution: 'Town names: <a href="https://www.abs.gov.au/" target="_blank" rel="noopener">ABS</a> (CC BY 4.0)' },
+    onAdd(m) { this._g = L.layerGroup().addTo(m); m.on('moveend resize', this._draw, this); this._draw(); },
+    onRemove(m) { m.off('moveend resize', this._draw, this); m.removeLayer(this._g); this._g = null; },
+    _draw() {
+      const m = this._map, g = this._g;
+      if (!m || !g) return;
+      const size = m.getSize();
+      g.clearLayers();
+      if (!size.x || !size.y) return; // parked off screen
+      const min = townMinPop(m.getZoom());
+      if (min != null && !towns) { const p = loadTowns(); if (p) p.then(() => { if (towns) this._draw(); }); }
+      const list = min != null && towns ? towns : CAPITALS, b = m.getBounds().pad(0.05), boxes = [];
+      const free = (r) => r[0] >= 2 && r[1] >= 2 && r[2] <= size.x - 2 && r[3] <= size.y - 2 // inside the map, 3 px apart
+        && !boxes.some(o => r[0] < o[2] + 3 && r[2] + 3 > o[0] && r[1] < o[3] + 3 && r[3] + 3 > o[1]);
+      // Each town is a dot with its name to the right, else left, above or below: the first spot clear of the names
+      // already placed (bigger towns go first). A town with no clear spot is left out. The capitals' dots are placed
+      // before any name, so Canberra isn't crowded out by Sydney's name at the national view.
+      const shown = list.filter(t => (t[4] || (min != null && t[3] >= min)) && b.contains([t[2], t[1]])).slice(0, 400)
+        .map(t => { const p = m.latLngToContainerPoint([t[2], t[1]]); return { t, x: p.x, y: p.y, dot: [p.x - 3, p.y - 3, p.x + 3, p.y + 3] }; });
+      shown.forEach(s => { if (s.t[4]) boxes.push(s.dot); });
+      let n = 0;
+      for (const { t, x, y, dot } of shown) {
+        if (n >= 150) break;
+        if (!t[4] && !free(dot)) continue;
+        const fs = t[4] ? 13 : 12, w = t[0].length * fs * 0.6, h = fs + 2; // rough text box
+        const spots = { r: [x + 6, y - h / 2, x + 6 + w, y + h / 2], l: [x - 6 - w, y - h / 2, x - 6, y + h / 2],
+          t: [x - w / 2, y - 6 - h, x + w / 2, y - 6], b: [x - w / 2, y + 6, x + w / 2, y + 6 + h] };
+        const side = Object.keys(spots).find(k => free(spots[k]));
+        if (!side) continue;
+        if (!t[4]) boxes.push(dot);
+        boxes.push(spots[side]); n++;
+        L.marker([t[2], t[1]], { pane: 'labels', interactive: false, keyboard: false,
+          icon: L.divIcon({ className: 'town ' + side + (t[4] ? ' cap' : ''), html: '<i></i><span aria-hidden="true">' + esc(t[0]) + '</span>', iconSize: null }) }).addTo(g);
+      }
+    },
+  });
+  const satTiles = L.tileLayer('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg', { maxZoom: 18, maxNativeZoom: 15, attribution: EOX_ATTR });
+  // The first screen of satellite tiles is what a visitor waits for, so the national hotspots (the biggest download)
+  // start once those tiles are in, or after 2.5 s at most (see loadHotspots).
+  const firstTiles = new Promise(res => { satTiles.once('load', res); setTimeout(res, 2500); });
   const BASE = {
     light: glBase(OFM + 'positron', { relief: 'light', attr: OFM_ATTR + ' · ' + DEM_ATTR, fallback: osmFallback }),
     dark: glBase(OFM + 'dark', { relief: 'dark', attr: OFM_ATTR + ' · ' + DEM_ATTR, fallback: osmFallback }),
-    sat: L.layerGroup([
-      L.tileLayer('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg', { maxZoom: 18, maxNativeZoom: 15, attribution: EOX_ATTR }),
-      glBase(labelsOnly, { pane: 'labels', attr: OFM_ATTR }),
-    ]),
+    sat: L.layerGroup([satTiles, new TownLabels()]),
   };
   const isDark = () => { const t = document.documentElement.getAttribute('data-theme'); return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
   let baseKey = null;
@@ -3678,8 +3732,7 @@ AUF.util = (function () {
   const L_danger = L.layerGroup().addTo(map), L_ext = L.layerGroup().addTo(map), L_warn = L.layerGroup().addTo(map), L_hot = L.layerGroup().addTo(map), L_near = L.layerGroup().addTo(map), L_fires = L.layerGroup().addTo(map), L_pins = L.layerGroup().addTo(map), L_place = L.layerGroup().addTo(map);
   const L_wind = L.layerGroup().addTo(map); // wind arrows, kept across redraws
   // Satellite is the default view each visit; the Satellite switch turns it off for the plain light or dark map.
-  let scarLayer = null, satOn = true;
-  setBase();
+  let scarLayer = null, satOn = true; // drawMap puts the base map on, once the map has its first view
   function mountMap(slot) {
     if (!slot) { $('#mapholder').appendChild(mapEl); return; }
     if (mapEl.parentNode !== slot) slot.appendChild(mapEl);
@@ -3740,15 +3793,26 @@ AUF.util = (function () {
     if (!S.boot.perimeters) { S.boot.perimeters = { ms: Math.round(performance.now() - t0), err: S.extentErr, n: S.extents ? S.extents.features.length : null }; health(); }
   }
   // Every map shows the same 72 h of satellite hotspots as the fire pages. On first load the last 24 h is fetched
-  // first so the map paints quickly, then the full 72 h replaces it.
+  // first so the map paints quickly, then the 24–72 h window is added to it; later refreshes fetch the full 72 h.
+  const hotKey = (f) => f.properties.t + ',' + f.geometry.coordinates.join(',') + ',' + (f.properties.sat || '');
   async function loadHotspots() {
     if (!M.hotspots) return;
+    const first = !S.hotspots;
+    if (first) await firstTiles; // the first screen of map tiles goes ahead of this, the biggest download
     const t0 = performance.now();
     const get = async (hours) => { const fc = await M.hotspots.national({ hours }); if (fc && fc.features && (fc.features.length || !S.hotspots)) S.hotspots = fc; S.hotspotErr = null; };
+    // The 24–72 h window, merged under the 24 h set. Points crossing the 24 h mark between the two requests come back
+    // in both, so they're dropped by key; a set from the other source (NASA FIRMS when DEA failed) isn't mixed in.
+    const addOlder = async () => {
+      const recent = S.hotspots, old = await M.hotspots.national({ hours: 72, after: 24 });
+      if (!recent || S.hotspots !== recent || !old || !old.features || !old.features.length || (old.meta && recent.meta && old.meta.source !== recent.meta.source)) return;
+      const seen = new Set(recent.features.map(hotKey));
+      S.hotspots = { type: 'FeatureCollection', features: old.features.filter(f => !seen.has(hotKey(f))).concat(recent.features), meta: Object.assign({}, recent.meta, { hours: 72, older: old.meta }) };
+    };
     try {
-      // First load: the 24 h set paints first; the 72 h set (several times larger) waits until the browser is idle.
-      if (!S.hotspots) { await get(24); scheduleRender(); await new Promise(r => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 5000 }) : setTimeout(r, 1500))); }
-      await get(72);
+      // First load: the 24 h set paints first; the older window (larger again) waits until the browser is idle.
+      if (first) { await get(24); scheduleRender(); await new Promise(r => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 5000 }) : setTimeout(r, 1500))); await addOlder(); }
+      else await get(72);
     } catch (e) { S.hotspotErr = String(e.message || e); console.warn('[hotspots]', e); }
     S.hotspotsAt = Date.now(); scheduleRender();
     if (!S.boot.hotspots) { S.boot.hotspots = { ms: Math.round(performance.now() - t0), err: S.hotspotErr, n: S.hotspots ? S.hotspots.features.length : null }; health(); }
@@ -3785,8 +3849,19 @@ AUF.util = (function () {
     S.warnings = warns;
     scheduleRender();
   }
-  let renderQueued = false;
-  function scheduleRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; renderView(false, true); }); }
+  // Background redraws (a feed arrived, hotspots refreshed) rebuild the whole page and every map layer. About a dozen
+  // feeds land in the first couple of seconds, and redrawing for each one kept phones busy and slow to respond, so a
+  // redraw waits until RENDER_GAP ms after the previous one and the arrivals in between share it. The first one after
+  // a quiet spell still runs on the next frame.
+  const RENDER_GAP = 700;
+  let renderQueued = false, lastRefreshAt = -Infinity;
+  function scheduleRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    const run = () => requestAnimationFrame(() => { renderQueued = false; lastRefreshAt = performance.now(); renderView(false, true); });
+    const wait = lastRefreshAt + RENDER_GAP - performance.now();
+    if (wait > 0) setTimeout(run, wait); else run();
+  }
 
   // ---------- selections ----------
   // A warning whose fire is listed is "linked": the fire carries the top level; lower-level ones are extra areas for it.
@@ -4467,7 +4542,14 @@ AUF.util = (function () {
     const sel = r.view === 'fire' ? S.fireByUid.get(r.uid) : null;
     const selW = r.view === 'warning' ? S.warnings.find(w => w.uid === r.uid) : null;
     L_pins.clearLayers(); L_fires.clearLayers(); L_warn.clearLayers(); L_ext.clearLayers(); L_hot.clearLayers();
-    setBase();
+    // Fit only once the target exists and the map sits in a visible slot: a cold fire/warning link renders before its
+    // feed arrives, and fitting the parked 0x0 map then would leave the fire at continent scale.
+    const mounted = mapEl.parentNode && mapEl.parentNode.classList.contains('mapslot');
+    const ready = r.view === 'fire' ? !!sel : r.view === 'warning' ? !!(selW && selW.geometry) : true;
+    const fitNow = S.fitPending && mounted && ready;
+    // The base map goes on after the first fit, so its first tiles are fetched at the zoom the visitor will see, not at
+    // the parked map's zoom first (that was a wasted screen of tiles ahead of the real one).
+    if (baseKey || !fitNow) setBase();
     // Pins: on fire pages show every fire nearby (so context is visible) and highlight the selected one.
     const fires = sel ? S.fires.filter(f => f.uid === sel.uid || cat(f) !== 'controlled' || f.alert) : mapFires(st);
     fires.forEach(f => {
@@ -4512,18 +4594,17 @@ AUF.util = (function () {
       L.circle([here.lat, here.lon], { radius: NEAR_KM * 1000, interactive: false, color: css('--gold'), weight: 1.5, dashArray: '6 5', fill: false }).addTo(L_pins);
       L.circleMarker([here.lat, here.lon], { radius: 7, weight: 3, color: '#fff', fillColor: '#2a6fdb', fillOpacity: 1, interactive: false }).addTo(L_pins);
     }
-    // Fit only once the target exists and the map sits in a visible slot: a cold fire/warning link renders before its
-    // feed arrives, and fitting the parked 0x0 map then would leave the fire at continent scale.
-    const mounted = mapEl.parentNode && mapEl.parentNode.classList.contains('mapslot');
-    const ready = r.view === 'fire' ? !!sel : r.view === 'warning' ? !!(selW && selW.geometry) : true;
-    if (S.fitPending && mounted && ready) {
+    if (fitNow) {
       S.fitPending = false;
       requestAnimationFrame(() => {
         map.invalidateSize();
-        if (sel) { try { if (sel.geometry) map.fitBounds(L.geoJSON(sel.geometry).getBounds(), { maxZoom: 13, padding: [30, 30] }); else map.setView([sel.lat, sel.lon], 11); } catch (e) { map.setView([sel.lat, sel.lon], 11); } }
-        else if (selW && selW.geometry) { try { if (selW.geometry.type === 'Point') map.setView([selW.geometry.coordinates[1], selW.geometry.coordinates[0]], 11); else map.fitBounds(L.geoJSON(selW.geometry).getBounds(), { maxZoom: 12 }); } catch (e) { /* ignore */ } }
-        else if (here) map.fitBounds(L.latLng(here.lat, here.lon).toBounds(NEAR_KM * 2200));
-        else map.fitBounds(STATE_BOUNDS[st || 'ALL']);
+        // No zoom animation before the base map is on: the tiles would load at the starting zoom, then again.
+        const a = baseKey ? {} : { animate: false };
+        if (sel) { try { if (sel.geometry) map.fitBounds(L.geoJSON(sel.geometry).getBounds(), Object.assign({ maxZoom: 13, padding: [30, 30] }, a)); else map.setView([sel.lat, sel.lon], 11, a); } catch (e) { map.setView([sel.lat, sel.lon], 11, a); } }
+        else if (selW && selW.geometry) { try { if (selW.geometry.type === 'Point') map.setView([selW.geometry.coordinates[1], selW.geometry.coordinates[0]], 11, a); else map.fitBounds(L.geoJSON(selW.geometry).getBounds(), Object.assign({ maxZoom: 12 }, a)); } catch (e) { /* ignore */ } }
+        else if (here) map.fitBounds(L.latLng(here.lat, here.lon).toBounds(NEAR_KM * 2200), a);
+        else map.fitBounds(STATE_BOUNDS[st || 'ALL'], a);
+        setBase();
       });
     }
   }
