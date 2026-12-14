@@ -4,7 +4,8 @@
 // times, so search engines and link previews see the fire without running JavaScript. The app takes over in the browser
 // as on every other page. Fires that meet the indexing rule (see snapshot.mjs: any warning, 100 ha, or a day not under
 // control) are indexed and listed in the sitemap; others carry noindex, follow. Major fires are also named on the home
-// page. A renamed fire keeps a redirect stub at each old path. Times that change on every run sit between
+// page. An indexed fire keeps its address when the agency renames it (the title and heading follow the new name); a
+// fire renamed before it is indexed keeps a redirect stub at each old path. Times that change on every run sit between
 // <!--v--> and <!--/v--> so tools/indexnow.mjs ignores them; only real changes (status, size, warning, name, ended)
 // move a page's "last changed" time, its dateModified and its sitemap lastmod.
 
@@ -59,7 +60,11 @@ export function buildFirePages(log, h) {
 
   const out = { pages: [], sitemap: [], index: {}, stateList: {}, homeList: '', summary: {}, warned: [] };
   for (const e of entries) {
-    e.path = firePath(e);
+    // Once a page is indexed its address stays put, so search engines keep what they know about it. e.path is the
+    // previous run's, read back with the log; anything that isn't this fire's page path is recomputed.
+    const keep = (e.indexed || e.major) && typeof e.path === 'string' && e.path.startsWith(`/${e.state.toLowerCase()}/fire/`)
+      && e.path.endsWith(`-${slug(e.sourceId)}/`);
+    e.path = keep ? e.path : firePath(e);
     e.paths = [...new Set([...(e.paths || []), e.path])].slice(-6);
   }
 
