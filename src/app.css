@@ -133,6 +133,18 @@ main { display: block; max-width: 1120px; margin: 0 auto; padding: 28px 20px 56p
 .wxk-sw .sw-cloud { background: #fff; }
 @media (max-width: 560px) { .wxkey { width: 184px; padding: 6px 8px 7px; font-size: 11px; } .wxk-h { font-size: 11.5px; margin-bottom: 4px; } }
 
+/* town names over the satellite map (TownLabels in app.js): a dot, and the name white on a dark halo to its right (r),
+   left (l), above (t) or below (b) */
+.leaflet-marker-icon.town { width: 0; height: 0; background: none; border: 0; pointer-events: none; }
+.town i { position: absolute; left: -2.5px; top: -2.5px; width: 5px; height: 5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.7), 0 0 3px rgba(0,0,0,.6); }
+.town span { position: absolute; white-space: nowrap; color: #fff; font: 600 12px/1 var(--sans); letter-spacing: .01em;
+  text-shadow: 0 0 2px rgba(0,0,0,.95), 0 0 4px rgba(0,0,0,.8), 0 1px 3px rgba(0,0,0,.7); }
+.town.r span { left: 6px; top: 0; transform: translateY(-50%); }
+.town.l span { right: 6px; top: 0; transform: translateY(-50%); }
+.town.t span { left: 0; bottom: 6px; transform: translateX(-50%); }
+.town.b span { left: 0; top: 6px; transform: translateX(-50%); }
+.town.cap span { font-size: 13px; font-weight: 700; }
+.town.cap i { width: 7px; height: 7px; left: -3.5px; top: -3.5px; }
 /* map credits: folded behind an "i" button after the first interaction (or a few seconds) */
 .leaflet-bottom.leaflet-right { display: flex; align-items: flex-end; gap: 4px; padding: 0 4px 4px 0; }
 .leaflet-bottom.leaflet-right .leaflet-control-attribution { margin: 0; float: none; border-radius: 6px; max-width: min(560px, calc(100vw - 90px)); }
