@@ -13,9 +13,10 @@
 //    ArcGIS layers the app reads in the browser. Other states keep their fires in the browser app only.
 // 3. Each fire's record keeps its latest facts, when it was first and last listed, its highest warning and largest
 //    size, its nearest town (ABS), and its lifecycle (audit section 7, with the indexing rule widened on 4 December
-//    2026 so a fire's page is already in search engines when the fire escalates):
-//    - indexed (from then on): any warning (Advice or higher) at any time, 100 ha or more at any time, or listed for 24
-//      hours and still not under control;
+//    2026 so a fire's page is already in search engines when the fire escalates, and narrowed again on 14 December):
+//    - indexed (from then on): 100 ha or more at any time, or listed for 24 hours and still not under control (or
+//      major). An Advice alone doesn't count: the RFS puts one on about two in three NSW fires, most of them under a
+//      hectare and gone within the hour, and Google declined to index those pages;
 //    - major (indexed and kept for good, and named on the home page): Watch and Act or Emergency Warning at any time,
 //      or 1,000 ha or more within 50 km of a town of 200 or more people (audit decision 12, option a);
 //    - ended: missing from two successful fetches in a row and for at least 30 minutes;
@@ -252,12 +253,16 @@ async function main() {
     }
   }));
 
-  // Lifecycle: indexed from the first sign the fire matters; major for good once over the higher threshold; minor ended
+  // Lifecycle: indexed once the fire shows it matters; major for good once over the higher threshold; minor ended
   // fires drop out after 30 days.
   for (const [uid, e] of Object.entries(log.fires)) {
+    const listedFor = Date.parse(e.lastSeen) - Date.parse(e.firstSeen);
     if (!e.major && ((RANK[e.maxAlert] || 0) >= RANK.watch_act || (e.maxSizeHa >= MAJOR_HA && e.town && e.town.km <= TOWN_KM))) { e.major = nowIso; e.changedAt = nowIso; }
-    if (!e.indexed && (e.major || (RANK[e.maxAlert] || 0) >= RANK.advice || e.maxSizeHa >= INDEX_HA
-      || (!e.ended && e.status !== 'under_control' && t - Date.parse(e.firstSeen) >= INDEX_AFTER_MS))) { e.indexed = nowIso; e.changedAt = nowIso; }
+    if (!e.indexed && (e.major || e.maxSizeHa >= INDEX_HA
+      || (!e.ended && e.status !== 'under_control' && listedFor >= INDEX_AFTER_MS))) { e.indexed = nowIso; e.changedAt = nowIso; }
+    // A page indexed under the 4 December rule for an Advice alone goes back to noindex and leaves the sitemap. Every
+    // fire the rule above indexes keeps passing this test, since major, the largest size and time listed only grow.
+    else if (e.indexed && !e.major && !(e.maxSizeHa >= INDEX_HA) && listedFor < INDEX_AFTER_MS) e.indexed = null;
     if (e.ended && !e.major && t - Date.parse(e.lastSeen) > REMOVE_MINOR_AFTER_MS) delete log.fires[uid];
   }
 
