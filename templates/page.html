@@ -6,9 +6,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 {{HEAD}}
 <script>
-  // Apply a saved theme before first paint (falls back to the system preference).
-  (function () { try { var t = localStorage.getItem('auf-theme'); if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();
+  // The site is light. ?theme=dark previews the dark look in this tab; ?theme=light or ?theme=auto ends it.
+  (function () { try { var q = /[?&]theme=(light|dark|auto)/.exec(location.search); if (q) { if (q[1] !== 'dark') sessionStorage.removeItem('auf-theme-preview'); else sessionStorage.setItem('auf-theme-preview', q[1]); }
+    var t = sessionStorage.getItem('auf-theme-preview'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();
 </script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 <script>
   // Skin test (PostHog experiment "site-skin"): today's look ('control') against the "Public Notice" look
   // ('public-notice', src/skins/public-notice.css). Each new visitor is assigned once, here, before first paint, and keeps
@@ -43,16 +47,10 @@
 <link rel="icon" href="/assets/favicon-192.png" type="image/png" sizes="192x192">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-<meta name="theme-color" content="#f2b546">
+<meta name="theme-color" content="#fbfaf8">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://tiles.maps.eox.at">
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<!-- Web fonts load without blocking first paint; the system font stack shows until they arrive. Newsreader is pinned to one
-     optical size (24): the full 6–72 range made its file 129 KB, one size is 57 KB. -->
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@24,600;24,800&family=Public+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@24,600;24,800&family=Public+Sans:wght@400;500;600;700&display=swap"></noscript>
 <link rel="stylesheet" href="/lib/leaflet/leaflet.css">
 <link rel="stylesheet" href="/app.css?v={{V}}">
 <script>
@@ -92,21 +90,18 @@
 </script>
 </head>
 <body>
-<p class="zero-strip"><strong>In an emergency, call Triple Zero (000).</strong> Follow advice from your state fire agency and emergency broadcaster.</p>
 <header class="masthead">
-  <nav class="nav-left" aria-label="Primary">
-    <button class="burger" id="burger" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="menu"><span></span><span></span><span></span></button>
-    <a href="/#/top">Top fires</a>
-    <a href="/#/states">By state</a>
+  <a class="logo" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2C10 2 5.5 6.6 5.5 12.4 5.5 20 16 30 16 30s10.5-10 10.5-17.6C26.5 6.6 22 2 16 2z" fill="#f6c46a"/><path d="M16 8c1.8 2.6 4.2 4.4 4.2 7.6a4.2 4.2 0 0 1-8.4 0c0-1.6.7-2.7 1.6-3.7.2 1.3.9 2.2 1.8 2.6-.4-2.4.2-4.6.8-6.5z" fill="#b4441f"/></svg>Bushfire Map</a>
+  <nav class="nav" aria-label="Primary">
+    <a href="/#/top">Fires</a>
+    <a href="/warnings/">Warnings</a>
+    <a href="/#/states">States</a>
     <a href="/fires-near-me/">Near me</a>
   </nav>
-  <a class="logo" href="/"><span>Bushfire Map</span></a>
-  <div class="nav-right">
-    <button class="srcbtn" id="about" type="button">Sources</button>
-  </div>
+  <button class="burger" id="burger" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="menu"><span></span><span></span><span></span></button>
 </header>
 <div class="menu" id="menu" hidden>
-  <a href="/#/top">Top fires</a><a href="/#/states">By state</a><a href="/fires-near-me/">Fires near me</a><a href="/warnings/">Warnings</a>
+  <a href="/#/top">Fires</a><a href="/warnings/">Warnings</a><a href="/fires-near-me/">Near me</a>
   <div class="menu-states" id="menu-states"><a href="/nsw/">NSW</a><a href="/vic/">VIC</a><a href="/qld/">QLD</a><a href="/sa/">SA</a><a href="/wa/">WA</a><a href="/tas/">TAS</a><a href="/nt/">NT</a><a href="/act/">ACT</a></div>
   <button type="button" id="menu-sources">Data sources</button>
 </div>
@@ -117,20 +112,19 @@
 <footer class="foot">
   <div class="foot-inner">
     <p class="foot-warn"><strong>Bushfire Map is for informational purposes only.</strong> It is not a replacement for official sources. Always follow advice and warnings from your state fire agency and emergency broadcaster. In an emergency call <strong>000</strong>.</p>
-    <p class="foot-warn" style="font-size:13px">This site uses <a href="https://posthog.com" target="_blank" rel="noopener">PostHog</a> for anonymous usage analytics (pages viewed, features used, errors and load times). It sets a first-party cookie to count return visits, and does not collect names, emails or accounts.</p>
     <div class="foot-cols">
-      <div><h2 class="foot-h">Australian data sources</h2><p id="foot-sources">NSW RFS · VicEmergency · QFD · SA CFS · DFES · TFS · ACT ESA · Geoscience Australia · Bureau of Meteorology (via Esri) · NAFI · Open-Meteo · <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> · NASA GIBS</p><button type="button" class="linkbtn" id="foot-sources-btn">Feed status &amp; licences</button></div>
+      <div><h2 class="foot-h">Australian data sources</h2><p id="foot-sources">NSW RFS · VicEmergency · QFD · SA CFS · DFES · TFS · ACT ESA · Geoscience Australia · Bureau of Meteorology (via Esri) · NAFI · Open-Meteo · <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a> · NASA GIBS</p><p><button type="button" class="linkbtn" id="about">Feed status and licences</button></p></div>
       <div><h2 class="foot-h">Explore</h2><p><a href="/fires-near-me/">Fires near me</a> · <a href="/warnings/">Bushfire warnings</a> · <a href="/disclaimer/">Disclaimer</a></p><p id="foot-states"><a href="/nsw/">New South Wales</a> · <a href="/vic/">Victoria</a> · <a href="/qld/">Queensland</a> · <a href="/sa/">South Australia</a> · <a href="/wa/">Western Australia</a> · <a href="/tas/">Tasmania</a> · <a href="/nt/">Northern Territory</a> · <a href="/act/">Australian Capital Territory</a></p></div>
-      <div class="theme"><h2 class="foot-h">Theme</h2><div class="themebtns" role="group" aria-label="Colour theme"><button type="button" data-theme-set="light" aria-label="Light theme">☼</button><button type="button" data-theme-set="system" aria-label="Match system">Auto</button><button type="button" data-theme-set="dark" aria-label="Dark theme">☾</button></div></div>
     </div>
+    <p class="foot-note">This site uses <a href="https://posthog.com" target="_blank" rel="noopener">PostHog</a> for anonymous usage analytics (pages viewed, features used, errors and load times). It sets a first-party cookie to count return visits, and does not collect names, emails or accounts.</p>
   </div>
 </footer>
 <dialog class="sources" id="sources" aria-labelledby="srctitle">
   <div class="dlg">
-    <div class="dlg-top"><h2 id="srctitle">Data sources</h2><button class="xbtn" id="srcclose" type="button" aria-label="Close">×</button></div>
-    <p>Every figure on this page is fetched live by your browser from the agencies below. There is no server in between. Feeds refresh every 1–5 minutes. Australia has no single national fire feed, so each state is read separately. Containment percentages and crew numbers aren't published here, so the page shows each agency's own status, size and resources instead.</p>
-    <div class="tablewrap"><table class="srctable"><thead><tr><th>Source</th><th>Records</th><th>Fetched</th><th>Notes / licence</th></tr></thead><tbody id="srcbody"></tbody></table></div>
-    <p>Seasonal outlook: <a href="https://www.afac.com.au/seasonal-outlook" target="_blank" rel="noopener">AFAC Seasonal Bushfire Outlook</a>. Fire danger ratings use the Australian Fire Danger Rating System. Warning levels follow the Australian Warning System.</p>
+    <div class="dlg-top"><h2 id="srctitle">Data sources</h2><button class="xbtn" id="srcclose" type="button">Close</button></div>
+    <p>Fires and warnings come from each state and territory fire agency and update every few minutes. Check the agency for anything you act on.</p>
+    <div class="tablewrap"><table class="srctable"><thead><tr><th>Source</th><th>Updated</th><th>Licence</th></tr></thead><tbody id="srcbody"></tbody></table></div>
+    <p>Fire danger ratings follow the Australian Fire Danger Rating System. Warning levels follow the Australian Warning System. Seasonal outlook: <a href="https://www.afac.com.au/seasonal-outlook" target="_blank" rel="noopener">AFAC</a>.</p>
   </div>
 </dialog>
 <script src="/lib/leaflet/leaflet.js" defer></script>

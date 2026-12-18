@@ -63,6 +63,10 @@ GitHub Pages must be set to deploy from GitHub Actions: **Settings → Pages →
 
 > **Not for safety-of-life decisions.** This site compiles official feeds automatically. Data may be delayed or incomplete. Always follow advice from your state fire agency and emergency broadcaster. In an emergency call **000**.
 
+## Look
+
+The site is light by default. `?theme=dark` previews a dark version in that browser tab (`?theme=light` ends it); there is no theme switch on the page. Colour is kept for what it means on a fire map: Australian Warning System levels, fire danger ratings, fire status (red, amber, green, grey, violet, each at least 4.5:1 against the cards) and hotspot age. The brand accent is the ember of the pin-and-flame logo. The map layer menu is a button and listbox (`layerMenu` in `src/app.js`), and Satellite/Map is a button on the map itself.
+
 ## Skin test
 
 An A/B test of today's look against the "Public Notice" look (option 01 of the design review), measured in PostHog as the experiment `site-skin` with variants `control` and `public-notice`.

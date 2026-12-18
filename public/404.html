@@ -8,16 +8,15 @@
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <style>
-:root { --bg: #f6f1eb; --card: #ffffff; --line: #ddd2c7; --ink: #241c1f; --ink-2: #5f5357; --gold: #b97c0c; --gold-fill: #f2b546; color-scheme: light; }
-@media (prefers-color-scheme: dark) { :root { --bg: #1b1618; --card: #2a2326; --line: #3e3539; --ink: #f2ece7; --ink-2: #c1b6b0; --gold: #f6c46a; --gold-fill: #f6c46a; color-scheme: dark; } }
+:root { --bg: #fbfaf8; --line: #e1e1de; --ink: #161616; --ink-2: #474745; --link: #9c3a17; color-scheme: light; }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif; border-top: 4px solid var(--gold-fill); }
-main { max-width: 720px; margin: 0 auto; padding: 48px 16px 64px; }
-.brand { font: 800 15px/1 Georgia, serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); text-decoration: none; }
-h1 { font: 800 clamp(30px, 6vw, 44px)/1.1 Georgia, serif; margin: 32px 0 12px; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 40px 16px 64px; }
+a { color: var(--link); }
+.brand { font-weight: 700; font-size: 17px; color: var(--ink); text-decoration: none; }
+h1 { font-size: 30px; line-height: 1.2; margin: 28px 0 10px; }
 p { color: var(--ink-2); }
-ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-li a { display: inline-block; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 7px 11px; text-decoration: none; color: var(--ink); font-size: 14px; }
+ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .note { font-size: 14px; margin-top: 32px; }
 </style>
 <script>

@@ -3429,14 +3429,14 @@ AUF.util = (function () {
   if (S.table.dir !== 'asc' && S.table.dir !== 'desc') S.table.dir = 'desc';
 
   // ---------- formatting ----------
-  const fmtHa = (ha) => ha == null ? null : ha >= 100 ? Math.round(ha).toLocaleString('en-AU') : ha >= 10 ? ha.toFixed(0) : ha >= 1 ? ha.toFixed(1) : ha > 0 ? ha.toFixed(2) : '0';
+  const fmtHa = (ha) => ha == null ? null : ha >= 10 ? Math.round(ha).toLocaleString('en-AU') : ha >= 1 ? ha.toFixed(1).replace(/\.0$/, '') : ha > 0 ? 'under 1' : '0';
   // Agencies publish 0 ha for fires not yet sized, so 0 counts as unknown everywhere (as on the state cards).
   const hasSize = (f) => f.sizeHa > 0;
   function fmtTime(iso, st, opts) {
     if (!iso) return '—';
     const d = new Date(iso); if (isNaN(d)) return '—';
-    const o = Object.assign({ timeZone: U.TZ[st] || 'Australia/Sydney', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }, opts || {});
-    return d.toLocaleString('en-AU', o).replace(/\s?([ap])m/i, (m, a) => ' ' + a.toUpperCase() + 'M').replace(' at ', ' at ');
+    const o = Object.assign({ timeZone: U.TZ[st] || 'Australia/Sydney', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }, opts || {});
+    return d.toLocaleString('en-AU', o).replace(/\s?([ap])\.?m\.?/i, (m, a) => ' ' + a.toLowerCase() + 'm');
   }
   const fmtDay = (iso, st) => { if (!iso) return null; const d = new Date(iso); return isNaN(d) ? null : d.toLocaleDateString('en-AU', { timeZone: U.TZ[st] || 'Australia/Sydney', weekday: 'short', day: 'numeric', month: 'short' }); };
   function rel(iso) {
@@ -3453,16 +3453,34 @@ AUF.util = (function () {
     const t = todayIn(zoneOrState);
     if (iso === t) return 'Today';
     const d = new Date(iso + 'T12:00:00Z');
-    return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' }).toUpperCase();
+    return d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
   }
   // Agencies often publish ALL-CAPS names ("TERREEL RD, WARDS RIVER"); show them in title case like cornea.
   const KEEP_CAPS = /^(NP|SF|NR|CP|SCA|RFS|QPWS|DBCA|ACT|NSW|QLD|WA|SA|NT|VIC|TAS|RX|HR|II|III|IV|STH|NTH|LGA|DFES)$/;
   function prettyName(n) {
     if (!n) return n;
     const letters = n.replace(/[^A-Za-z]/g, '');
-    if (!letters || letters !== letters.toUpperCase()) return n;
+    if (!letters) return n;
+    if (letters !== letters.toUpperCase()) return /^[a-z]/.test(n) ? n.charAt(0).toUpperCase() + n.slice(1) : n; // "crop fire – Alawoona"
     return n.toLowerCase().replace(/\b([a-z][a-z']*)/g, (w) => KEEP_CAPS.test(w.toUpperCase()) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).replace(/\bMc([a-z])/g, (m, c) => 'Mc' + c.toUpperCase());
   }
+  // ALL-CAPS agency text ("MONITOR CONDITIONS - CHEYNES") in sentence case; place names keep their capitals via prettyName.
+  // The first part reads as a sentence ("Monitor conditions"); parts after a dash are usually places, so they keep
+  // title case with small words lowered ("City Beach, Mount Claremont and Swanbourne").
+  const SMALL = /^(and|or|of|the|to|in|on|at|for|from|near|with)$/i;
+  const calm = (t) => {
+    t = String(t || '').trim(); const l = t.replace(/[^A-Za-z]/g, '');
+    if (!(l && l === l.toUpperCase() && l.length > 3)) return t;
+    const parts = t.split(/(\s[-–]\s)/);
+    return parts.map((part, i) => {
+      if (/^\s[-–]\s$/.test(part)) return part;
+      const tc = prettyName(part).replace(/\b(\w+)\b/g, (w, x, at) => at > 0 && SMALL.test(w) ? w.toLowerCase() : w);
+      if (i > 0 || parts.length === 1) return tc; // no dash: an address or place name
+      const sc = part.toLowerCase().replace(/\b(\w+)\b/g, (w) => KEEP_CAPS.test(w.toUpperCase()) ? w.toUpperCase() : w);
+      return sc.charAt(0).toUpperCase() + sc.slice(1);
+    }).join('');
+  };
+  const clip = (t, n) => { t = String(t || ''); if (t.length <= n) return t; const c = t.slice(0, n), i = c.lastIndexOf(' '); return (i > n * 0.6 ? c.slice(0, i) : c).replace(/[\s,;:–-]+$/, '') + '…'; };
   const cat = (f) => f.kind === 'planned' ? 'planned' : f.status === 'under_control' ? 'controlled' : 'active';
   const statusLabel = (f) => f.statusLabel || STATUS_TXT[f.status] || 'Unknown';
   // The agency's own status words (NSW "Not Yet Controlled", WA "Contained" …), tidied from ALL CAPS; the shared
@@ -3496,6 +3514,9 @@ AUF.util = (function () {
     return `<svg class="aws" width="${w}" height="${h}" viewBox="0 0 22 20" aria-hidden="true"><path d="M11 1.2 21 18.8H1z" fill="${AWS_COL[level]}" stroke="rgba(0,0,0,.55)" stroke-width="1.2"/><path d="M10 7h2l-.3 6h-1.4zM11 14.4a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z" fill="${level === 'emergency' ? '#fff' : '#1d1200'}"/></svg>`;
   }
   const ICON = {
+    ext: '<svg class="ext" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M9 3h4v4M13 3 7 9M11 9.5V13H3V5h3.5"/></svg><span class="vh"> (opens in a new tab)</span>',
+    up: '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 2 9 8H1z" fill="currentColor"/></svg>',
+    down: '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M5 8 1 2h8z" fill="currentColor"/></svg>',
     tri: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2.5 18 17H2z"/></svg>',
     flame: '<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 1.5c2.3 3.2 5.5 5.4 5.5 9.6a5.5 5.5 0 0 1-11 0c0-2.1.9-3.6 2.1-4.9.3 1.7 1.2 2.9 2.4 3.4-.5-3.1.2-5.9 1-8.1z"/></svg>',
     check: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m4 10.5 4 4 8-9"/></svg>',
@@ -3716,7 +3737,7 @@ AUF.util = (function () {
     dark: glBase(OFM + 'dark', { relief: 'dark', attr: OFM_ATTR + ' · ' + DEM_ATTR, fallback: osmFallback }),
     sat: L.layerGroup([satTiles, new TownLabels()]),
   };
-  const isDark = () => { const t = document.documentElement.getAttribute('data-theme'); return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+  const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark'; // light unless ?theme=dark
   let baseKey = null;
   function setBase() {
     const k = satOn ? 'sat' : isDark() ? 'dark' : 'light';
@@ -3725,7 +3746,23 @@ AUF.util = (function () {
     // Fire-danger colours read best multiplied into a light map, and as a plain translucent fill on dark/satellite.
     map.getPane('danger').style.mixBlendMode = k === 'light' ? 'multiply' : 'normal';
   }
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { setBase(); drawMap(true); });
+  const SAT_THUMB = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/4/9/14.jpg'; // south-east Australia
+  const BaseSwitch = L.Control.extend({
+    options: { position: 'bottomleft' },
+    onAdd() {
+      const b = this._b = L.DomUtil.create('button', 'baseswitch');
+      b.type = 'button';
+      L.DomEvent.disableClickPropagation(b); L.DomEvent.disableScrollPropagation(b);
+      b.onclick = () => { satOn = !satOn; track('layer_toggled', { layer: 'satellite', on: satOn }); drawMap(true); this.update(); };
+      this.update();
+      return b;
+    },
+    update() {
+      if (!this._b) return;
+      this._b.innerHTML = `<span class="bs-thumb ${satOn ? 'map' : 'sat'}" aria-hidden="true"${satOn ? '' : ` style="background-image:url('${SAT_THUMB}')"`}></span><span class="bs-lbl">${satOn ? 'Map' : 'Satellite'}</span>`;
+      this._b.setAttribute('aria-label', satOn ? 'Switch to the plain map' : 'Switch to satellite imagery');
+    },
+  });
   const hotR = L.canvas({ pane: 'hotspots', padding: 0.3 }), nearR = L.canvas({ pane: 'nearhot', padding: 0.3 });
   // Every fire and warning gets its own pin at every zoom (no grouping); pin z-order puts warnings and active fires on top.
   // L_place holds the searched-place pin, which outlives redraws.
@@ -3733,6 +3770,7 @@ AUF.util = (function () {
   const L_wind = L.layerGroup().addTo(map); // wind arrows, kept across redraws
   // Satellite is the default view each visit; the Satellite switch turns it off for the plain light or dark map.
   let scarLayer = null, satOn = true; // drawMap puts the base map on, once the map has its first view
+  new BaseSwitch().addTo(map); // after satOn exists
   function mountMap(slot) {
     if (!slot) { $('#mapholder').appendChild(mapEl); return; }
     if (mapEl.parentNode !== slot) slot.appendChild(mapEl);
@@ -3744,7 +3782,7 @@ AUF.util = (function () {
     const attr = map.attributionControl.getContainer(), corner = attr.parentNode;
     attr.id = 'map-credits';
     const btn = L.DomUtil.create('button', 'attr-btn', corner);
-    btn.type = 'button'; btn.textContent = 'i'; btn.setAttribute('aria-controls', 'map-credits');
+    btn.type = 'button'; btn.textContent = 'Credits'; btn.setAttribute('aria-controls', 'map-credits');
     L.DomEvent.disableClickPropagation(btn);
     const set = (open) => { corner.classList.toggle('attr-open', open); btn.setAttribute('aria-expanded', String(open)); btn.title = open ? 'Hide map credits' : 'Map credits'; btn.setAttribute('aria-label', btn.title); };
     const AUTO = ['pointerdown', 'wheel', 'keydown'];
@@ -3868,8 +3906,8 @@ AUF.util = (function () {
   const linkedFire = (w) => w.fireUid ? S.fireByUid.get(w.fireUid) : null;
   const warnHref = (w) => '/#/warning/' + encodeURIComponent(w.uid);
   function allWarnings(st) {
-    const a = S.fires.filter(f => f.alert && (!st || f.state === st)).map(f => ({ fire: f, alert: f.alert, title: prettyName(f.name), sub: f.headline || f.location || '', state: f.state, updated: f.updated, href: fireHref(f.uid) }));
-    const b = S.warnings.filter(w => w.alert && (!st || w.state === st)).map(w => { const f = linkedFire(w); return { alert: w.alert, title: w.title || ALERT_TXT[w.alert], sub: f ? 'Also issued for ' + prettyName(f.name) : 'Warning not tied to a listed fire', state: w.state, updated: w.updated, href: warnHref(w) }; });
+    const a = S.fires.filter(f => f.alert && (!st || f.state === st)).map(f => ({ fire: f, alert: f.alert, title: prettyName(f.name), sub: calm(f.headline || f.location || ''), state: f.state, updated: f.updated, href: fireHref(f.uid) }));
+    const b = S.warnings.filter(w => w.alert && (!st || w.state === st)).map(w => { const f = linkedFire(w); return { alert: w.alert, title: w.title || ALERT_TXT[w.alert], sub: f ? 'Also issued for ' + prettyName(f.name) : '', state: w.state, updated: w.updated, href: warnHref(w) }; });
     return a.concat(b).sort((x, y) => (ALERT_RANK[y.alert] - ALERT_RANK[x.alert]) || (Date.parse(y.updated || 0) - Date.parse(x.updated || 0)));
   }
   // Column sorting. Ties (and the default) fall back to largest first, then warning level and status.
@@ -4119,7 +4157,7 @@ AUF.util = (function () {
     // Replacing the search box mid-composition breaks IME / Android keyboard input, and replacing the overlay <select>
     // closes its open dropdown: skip the refresh and render once afterwards (compositionend / focusout below).
     // The select keeps focus after a choice, so its hold lasts at most 20 s; otherwise the page would stop updating.
-    if (fromRefresh && !isNav && active && ((composing && active.id === 'rq') || active.id === 'overlay' || active.id === 'nq')) {
+    if (fromRefresh && !isNav && active && ((composing && active.id === 'rq') || active.id === 'overlay' || /^ov-/.test(active.id) || active.id === 'nq')) {
       if (!renderDeferred) deferredAt = Date.now();
       if (active.id === 'rq' || Date.now() - deferredAt < 20000) { renderDeferred = true; return; }
     }
@@ -4159,7 +4197,7 @@ AUF.util = (function () {
   }
   document.addEventListener('compositionstart', e => { if (e.target.id === 'rq') composing = true; });
   document.addEventListener('compositionend', e => { if (e.target.id !== 'rq') return; composing = false; S.table.q = e.target.value; S.table.page = 1; renderView(false); });
-  document.addEventListener('focusout', e => { if (e.target.id === 'rq') composing = false; if (renderDeferred && (e.target.id === 'overlay' || e.target.id === 'rq' || e.target.id === 'nq')) scheduleRender(); });
+  document.addEventListener('focusout', e => { if (e.target.id === 'rq') composing = false; if (renderDeferred && (e.target.id === 'overlay' || /^ov-/.test(e.target.id) || e.target.id === 'rq' || e.target.id === 'nq')) scheduleRender(); });
 
   // ---------- shared components ----------
   // NAFI colours each burnt area by the month it burnt: the fsm_current palette (read from its WMS images in November
@@ -4176,7 +4214,7 @@ AUF.util = (function () {
   const RAIN_KEY = ['#88ddee', '#00a3e0', '#0077aa', '#005588', '#ffee00', '#ffaa00', '#ff4400', '#c10000', '#ff77ff'];
   // Wind arrows: [up to km/h, fill].
   const WIND_BANDS = [[10, '#78b4dc'], [20, '#50aa96'], [30, '#ffdc50'], [40, '#ff9628'], [60, '#e63c32'], [80, '#aa2882'], [Infinity, '#6e1450']];
-  const WX_LABEL = { radar: 'Rain radar', wind: 'Wind', smoke: 'Smoke (satellite)' };
+  const WX_LABEL = { radar: 'Rain radar', wind: 'Wind', smoke: 'Smoke' };
   const wxNote = {}; // overlay -> "Radar image at 3:40 pm AEDT (5 min ago)", filled in once the overlay has loaded
   // The key for a rain, wind or smoke overlay, shown in a panel in the map's bottom-left corner.
   function wxKeyHtml(kind) {
@@ -4191,35 +4229,46 @@ AUF.util = (function () {
     return `<div class="wxk-h">Smoke from space</div>
       <div class="wxk-sw"><span><i class="sw-smoke"></i>Smoke: grey haze</span><span><i class="sw-cloud"></i>Cloud: bright white</span></div>${note}`;
   }
+  const loadingFires = () => AUF.adapters.some(a => !S.byAdapter[a.id] && (!S.adStatus[a.id] || S.adStatus[a.id].state === 'loading'));
+  const OVERLAYS = [['hotspots', 'Satellite hotspots'], ['danger', 'Fire danger'], ['radar', 'Rain radar'], ['wind', 'Wind'], ['smoke', 'Smoke'], ['scars', 'Burnt areas this year'], ['none', 'No overlay']];
+  const ovSvg = (d) => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const OV_ICON = {
+    hotspots: '<svg viewBox="0 0 20 20" fill="currentColor"><circle cx="6" cy="7" r="1.8"/><circle cx="12.5" cy="5.5" r="1.4"/><circle cx="10" cy="11" r="2"/><circle cx="15" cy="12.5" r="1.5"/><circle cx="6.5" cy="14.5" r="1.3"/></svg>',
+    danger: ovSvg('<path d="M3 14a7 7 0 0 1 14 0"/><path d="M10 14l3.5-4.5"/><circle cx="10" cy="14" r="1" fill="currentColor"/>'),
+    radar: ovSvg('<path d="M6 12h8.5a3 3 0 0 0 .3-6 4.5 4.5 0 0 0-8.6 1A2.5 2.5 0 0 0 6 12z"/><path d="M7.5 14.5l-.8 2M11 14.5l-.8 2M14.5 14.5l-.8 2"/>'),
+    wind: ovSvg('<path d="M2.5 8h9.5a2.5 2.5 0 1 0-2.5-2.5"/><path d="M2.5 12h12a2.5 2.5 0 1 1-2.5 2.5"/>'),
+    smoke: ovSvg('<path d="M9 17c-2-2.2 2-3.8 0-6s2-4 0-6.5"/><path d="M13 17c-1.5-1.8 1.5-3 0-4.8"/>'),
+    scars: ovSvg('<rect x="3.5" y="3.5" width="13" height="13" rx="2"/><path d="M3.5 10 10 3.5M3.5 15.5l12-12M9 16.5l7.5-7.5"/>'),
+    none: ovSvg('<path d="m3 6 4.5-2 5 2 4.5-2v10l-4.5 2-5-2L3 16z"/><path d="M7.5 4v10M12.5 6v10"/>'),
+  };
   function mapCard(opts) {
     const o = S.ui;
     const st = opts.st;
     const n = { active: 0, controlled: 0, planned: 0 };
     S.fires.forEach(f => { if (!st || f.state === st) n[cat(f)]++; });
-    const overlayOpts = [['hotspots', 'Hotspots'], ['danger', 'Fire danger'], ['radar', WX_LABEL.radar], ['wind', WX_LABEL.wind], ['smoke', WX_LABEL.smoke], ['scars', 'Burnt areas this year (N. Aust.)'], ['none', 'Basemap']].map(([v, l]) => `<option value="${v}"${o.overlay === v ? ' selected' : ''}>${l}</option>`).join('');
-    const dayBtns = o.overlay === 'danger' ? `<div class="daypick"><span class="lbl">Fire danger for</span>${[1, 2, 3, 4].map(d => `<button type="button" data-day="${d}" aria-pressed="${o.dangerDay === d}">${['Today', 'Tomorrow', 'Day 3', 'Day 4'][d - 1]}</button>`).join('')}</div>` : '';
-    const warnKey = `<span>${awsSvg('advice', 14)}Advice</span><span>${awsSvg('watch_act', 14)}Watch and Act</span><span>${awsSvg('emergency', 14)}Emergency</span>`;
+    const cur = OVERLAYS.find(x => x[0] === o.overlay) || OVERLAYS[0];
+    const overlayOpts = OVERLAYS.map(([v, l]) => `<li role="option" id="ov-${v}" data-ov="${v}" tabindex="-1" aria-selected="${o.overlay === v}"><span class="ls-radio" aria-hidden="true"></span><span class="ls-t">${l}</span><span class="ls-ico" aria-hidden="true">${OV_ICON[v]}</span></li>`).join('');
+    const dayBtns = o.overlay === 'danger' ? `<div class="daypick"><span class="lbl">Show</span>${[1, 2, 3, 4].map(d => `<button type="button" data-day="${d}" aria-pressed="${o.dangerDay === d}">${['Today', 'Tomorrow', 'Day 3', 'Day 4'][d - 1]}</button>`).join('')}</div>` : '';
+    const warnKey = `<span>${awsSvg('advice', 14)}Advice</span><span>${awsSvg('watch_act', 14)}Watch and Act</span><span>${awsSvg('emergency', 14)}Emergency Warning</span>`;
     const legend = o.overlay === 'danger'
       ? ['Moderate', 'High', 'Extreme', 'Catastrophic'].map(r => `<span><i style="background:${M.danger ? M.danger.ratingColor(r) : '#ccc'}"></i>${r}</span>`).join('')
       : o.overlay === 'scars' ? scarLegend() + warnKey
-      : warnKey + (o.overlay === 'hotspots' ? '<span><i style="background:var(--hot1);border-radius:50%"></i>Hotspot &lt;3 h</span><span><i style="background:var(--hot3);border-radius:50%"></i>&lt;24 h</span><span><i style="background:#b39a76;border-radius:50%"></i>24–72 h</span>' : '');
+      : warnKey + (o.overlay === 'hotspots' ? '<span class="lg-note">Hotspots detected:</span><span><i style="background:var(--hot1);border-radius:50%"></i>in the last 3 h</span><span><i style="background:var(--hot3);border-radius:50%"></i>3–24 h ago</span><span><i style="background:#b39a76;border-radius:50%"></i>1–3 days ago</span>' : '');
     // Fire and warning maps have no category chips; they still get the key when an overlay needs one to be read.
     const legendOnly = opts.noChips && (o.overlay === 'scars' || o.overlay === 'danger');
     return `<div class="mapcard${opts.cls ? ' ' + opts.cls : ''}">
-      <div class="mapbar"><label class="lbl" for="overlay">Overlay</label><select class="pillsel" id="overlay">${overlayOpts}</select>
-        <div class="sw-row"><label class="sw" title="Mapped fire boundaries: the area burnt so far">Perimeters <input type="checkbox" id="sw-ext"${o.extents ? ' checked' : ''}></label><label class="sw">Warning areas <input type="checkbox" id="sw-warn"${o.warnAreas ? ' checked' : ''}></label><label class="sw">Satellite <input type="checkbox" id="sw-sat"${satOn ? ' checked' : ''}></label></div></div>
+      <div class="mapbar"><div class="lsel"><button type="button" class="lsel-btn" id="overlay" aria-haspopup="listbox" aria-expanded="false" aria-controls="overlay-list"><span class="vh">Map layer: </span><span class="ls-ico" aria-hidden="true">${OV_ICON[cur[0]]}</span>${cur[1]}<svg class="ls-chev" viewBox="0 0 12 8" aria-hidden="true"><path d="m1 1.5 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button><ul class="lsel-list" id="overlay-list" role="listbox" aria-label="Map layer" hidden><li class="ls-h" role="presentation">Map layer</li>${overlayOpts}</ul></div>
+        <div class="sw-row"><label class="sw" title="Mapped fire boundaries: the area burnt so far"><input type="checkbox" role="switch" id="sw-ext"${o.extents ? ' checked' : ''}>Perimeters<span class="sw-key perim" aria-hidden="true"></span></label><label class="sw"><input type="checkbox" role="switch" id="sw-warn"${o.warnAreas ? ' checked' : ''}>Warning areas<span class="sw-key warn" aria-hidden="true"></span></label></div></div>
       <div class="mapslot${opts.short ? ' short' : ''}"></div>
-      ${opts.noChips ? (legendOnly ? `<div class="mapfoot"><div class="legend-inline">${legend}</div></div>` : '') : `<div class="mapfoot"><button type="button" class="chip wild" data-show="active" aria-pressed="${o.show.active}">${n.active} active fire${n.active === 1 ? '' : 's'}</button><button type="button" class="chip ctrl" data-show="controlled" aria-pressed="${o.show.controlled}">${n.controlled} under control</button><button type="button" class="chip rx" data-show="planned" aria-pressed="${o.show.planned}">${n.planned} planned burn${n.planned === 1 ? '' : 's'}</button><div class="legend-inline">${legend}</div></div>`}
-      ${opts.tabs ? `<div class="tabs2" role="group" aria-label="Map view"><button type="button" data-tab="now" aria-pressed="${o.overlay !== 'danger'}">${ICON.eye} Right Now</button><button type="button" data-tab="forecast" aria-pressed="${o.overlay === 'danger'}">${ICON.bino} Forecast</button></div>` : ''}
+      ${opts.noChips ? (legendOnly ? `<div class="mapfoot"><div class="legend-inline">${legend}</div></div>` : '') : `<div class="mapfoot"><div class="chips" role="group" aria-label="Show on map"><button type="button" class="chip wild" data-show="active" aria-pressed="${o.show.active}"><i class="pdot" aria-hidden="true"></i>${loadingFires() ? '' : n.active + ' '}active fire${n.active === 1 ? '' : 's'}</button><button type="button" class="chip ctrl" data-show="controlled" aria-pressed="${o.show.controlled}"><i class="pdot" aria-hidden="true"></i>${loadingFires() ? '' : n.controlled + ' '}under control</button><button type="button" class="chip rx" data-show="planned" aria-pressed="${o.show.planned}"><i class="pdot" aria-hidden="true"></i>${loadingFires() ? '' : n.planned + ' '}planned burn${n.planned === 1 ? '' : 's'}</button></div><div class="legend-inline">${legend}</div></div>`}
+      ${opts.tabs ? `<div class="tabs2" role="group" aria-label="Map view"><button type="button" data-tab="now" aria-pressed="${o.overlay !== 'danger'}">Fires now</button><button type="button" data-tab="forecast" aria-pressed="${o.overlay === 'danger'}">Fire danger forecast</button></div>` : ''}
       ${dayBtns}
     </div>`;
   }
-  // Containment column: Australian agencies publish a control status, not a %, so show it as the same 3-step bar as the fire page.
+  // Status column: the agency's own words, coloured by the shared out of control / being controlled / under control scale.
   function containCell(f) {
-    if (cat(f) === 'planned') return `<span class="cbar" title="Agency status: ${esc(statusLabel(f))}"><span class="clabel st-planned">Planned burn</span><span class="craw">${esc(statusLabel(f))}</span></span>`;
-    const steps = { out_of_control: 1, being_controlled: 2, under_control: 3 }[f.status] || 0;
-    const fill = { out_of_control: 'var(--ooc)', being_controlled: 'var(--bc)', under_control: 'var(--uc)' }[f.status] || 'var(--unk)';
-    return `<span class="cbar" title="${esc(STATUS_TXT[f.status] || 'Status not given')} (shared scale)"><span class="csteps" style="--sfill:${fill}">${[1, 2, 3].map(i => `<i class="${i <= steps ? 'on' : ''}"></i>`).join('')}</span><span class="clabel ${stCls(f)}">${esc(agencyStatus(f))}</span></span>`;
+    if (cat(f) === 'planned') return `<span class="stat st-planned">Planned burn${f.statusLabel ? ' · ' + esc(agencyStatus(f)) : ''}</span>`;
+    return `<span class="stat ${stCls(f)}">${esc(agencyStatus(f))}</span>`;
   }
   const SORT_FIRST = { name: 'asc', state: 'asc', cont: 'desc', size: 'desc' }; // first click on a column
   const SORT_SAYS = { name: ['A to Z', 'Z to A'], state: ['A to Z', 'Z to A'], cont: ['least severe first', 'most severe first'], size: ['smallest first', 'largest first'] };
@@ -4227,7 +4276,7 @@ AUF.util = (function () {
     const t = S.table, on = t.sort === key, dir = on ? t.dir : null;
     const now = on ? `, sorted ${SORT_SAYS[key][dir === 'asc' ? 0 : 1]}` : '';
     // The sort state is in the button's label: aria-sort is only valid on table column headers, and this list isn't a table.
-    return `<span class="${cls || ''}"><button type="button" class="sortb${on ? ' on' : ''}" data-sort="${key}" aria-label="Sort by ${label}${now}">${label}<span class="ar" aria-hidden="true">${on ? (dir === 'asc' ? '▲' : '▼') : '↕'}</span></button></span>`;
+    return `<span class="${cls || ''}"><button type="button" class="sortb${on ? ' on' : ''}" data-sort="${key}" aria-label="Sort by ${label}${now}">${label}${on ? (dir === 'asc' ? ICON.up : ICON.down) : ''}</button></span>`;
   }
   function rankTable(st) {
     const t = S.table, rows = tableRows(st), pages = Math.max(1, Math.ceil(rows.length / PAGE));
@@ -4235,34 +4284,33 @@ AUF.util = (function () {
     const slice = rows.slice((t.page - 1) * PAGE, t.page * PAGE);
     const loading = AUF.adapters.some(a => !S.byAdapter[a.id] && (!S.adStatus[a.id] || S.adStatus[a.id].state === 'loading'));
     const cols = 'cols' + (st ? ' nostate' : '');
-    const kind = [['all', 'All'], ['fires', 'Bushfires'], ['planned', 'Planned']].map(([v, l]) => `<label><input type="radio" name="rk" value="${v}"${t.kind === v ? ' checked' : ''}><span>${l}</span></label>`).join('');
-    const within = [[1, '1d'], [3, '3d'], [7, '7d'], [0, 'All']].map(([d, l]) => `<button type="button" data-within="${d}" aria-pressed="${t.within === d}" aria-label="${d ? 'Updated within ' + d + ' day' + (d > 1 ? 's' : '') : 'Any update time'}">${l}</button>`).join('');
+    const kind = [['fires', 'Bushfires'], ['planned', 'Planned burns'], ['all', 'Bushfires and planned burns']].map(([v, l]) => `<option value="${v}"${t.kind === v ? ' selected' : ''}>${l}</option>`).join('');
+    const within = [[0, 'Updated any time'], [1, 'Updated in the last day'], [3, 'Updated in the last 3 days'], [7, 'Updated in the last 7 days']].map(([d, l]) => `<option value="${d}"${t.within === d ? ' selected' : ''}>${l}</option>`).join('');
     const body = slice.map((f, i) => {
-      const c = cat(f), n = (t.page - 1) * PAGE + i + 1;
       const place = f.lga || f.location;
-      return `<a class="rrow ${cols}" href="${fireHref(f.uid)}"><span class="n${c === 'planned' ? ' rx' : c === 'controlled' ? ' ctrl' : ''}">${n}</span>
-        <span class="nmcell"><span class="nm">${esc(prettyName(f.name))}</span><span class="sub">${f.alert ? `<span class="alv">${awsSvg(f.alert, 15)}${esc(ALERT_TXT[f.alert])}</span>` : ''}${place ? `<span>${esc(place)}</span>` : ''}${isStale(f) ? '<span class="stale">Stale</span>' : ''}</span>
-          <span class="mobmeta">${st ? '' : `<span class="stag">${f.state}</span>`}${containCell(f)}</span></span>
-        ${st ? '' : `<span class="c-state"><span class="stag">${f.state}</span></span>`}<span class="c-cont">${containCell(f)}</span>
-        <span class="sz">${hasSize(f) ? esc(fmtHa(f.sizeHa)) : '<span class="unk">—</span>'}${f.geometry ? '<span class="peri" title="Mapped perimeter available"></span>' : ''}</span></a>`;
+      return `<a class="rrow ${cols}" href="${fireHref(f.uid)}">
+        <span class="nmcell"><span class="nm">${esc(prettyName(f.name))}</span><span class="sub">${f.alert ? `<span class="alv">${awsSvg(f.alert, 15)}${esc(ALERT_TXT[f.alert])}</span>` : ''}${place ? `<span>${esc(place)}</span>` : ''}${isStale(f) ? '<span class="stale">No update for 3+ days</span>' : ''}</span>
+          <span class="mobmeta">${containCell(f)}${st ? '' : ` <span class="stag">${f.state}</span>`}</span></span>
+        ${st ? '' : `<span class="c-state">${f.state}</span>`}<span class="c-cont">${containCell(f)}</span>
+        <span class="sz">${hasSize(f) ? esc(fmtHa(f.sizeHa)) + ' ha' : '<span class="unk">Not reported</span>'}</span></a>`;
     }).join('');
     const pager = pages > 1 ? `<div class="pager"><button type="button" data-page="${t.page - 1}"${t.page === 1 ? ' disabled' : ''}>Previous</button>${Array.from({ length: pages }, (_, i) => i + 1).filter(p => pages <= 7 || Math.abs(p - t.page) <= 2 || p === 1 || p === pages).map(p => `<button type="button" data-page="${p}"${p === t.page ? ' aria-current="page"' : ''}>${p}</button>`).join('')}<button type="button" data-page="${t.page + 1}"${t.page === pages ? ' disabled' : ''}>Next</button></div>` : '';
     return `<div class="rank">
         <div class="rtools">
           <div class="rsearch">${ICON.search}<label class="vh" for="rq">Search fires</label><input type="search" id="rq" placeholder="Search fires, towns or councils" value="${esc(t.q)}" autocomplete="off"></div>
-          <div class="seg" role="radiogroup" aria-label="Fire type">${kind}</div>
-          <label class="chk"><input type="checkbox" id="rctl"${t.controlled ? ' checked' : ''}> Under control</label>
-          <div class="seg upd" role="group" aria-label="Updated within"><span class="seglbl">Updated</span>${within}</div>
+          <label class="vh" for="rkind">Fire type</label><select id="rkind">${kind}</select>
+          <label class="vh" for="rwithin">Last updated</label><select id="rwithin">${within}</select>
+          <label class="chk"><input type="checkbox" id="rctl"${t.controlled ? ' checked' : ''}> Include fires under control</label>
         </div>
-        <div class="rhead ${cols}"><span>#</span>${sortBtn('name', 'Incident')}${st ? '' : sortBtn('state', 'State', 'h-state')}${sortBtn('cont', 'Containment', 'h-cont')}${sortBtn('size', 'Size (ha)', 'r')}</div>
+        <div class="rhead ${cols}">${sortBtn('name', 'Fire')}${st ? '' : sortBtn('state', 'State', 'h-state')}${sortBtn('cont', 'Status', 'h-cont')}${sortBtn('size', 'Size', 'r')}</div>
         <div>${body || `<div class="empty">${loading ? 'Loading fires from state agencies…' : 'No fires match these filters.'}</div>`}</div>${pager}</div>`;
   }
   function warnList(st, all) {
     const ws = allWarnings(st); if (!ws.length) return '';
     const shown = S.warnAll || all ? ws : ws.slice(0, 6);
-    return `<section class="section" id="warnings"><h2 class="big-h">Current warnings</h2><p class="big-sub">Australian Warning System alerts issued by fire agencies${st ? ' in ' + STATE_NAME[st] : ''}, highest level first.${all ? '' : ' <a href="/warnings/">What the levels mean</a>'}</p>
-      <div class="warnlist">${shown.map(w => `<a class="wrow ${w.alert}" href="${w.href}">${awsSvg(w.alert, 26)}<span><span class="t">${esc(w.title)}</span><span class="s"><span class="stag">${w.state}</span>${esc(ALERT_TXT[w.alert])}${w.sub ? ' · ' + esc(String(w.sub).slice(0, 110)) : ''}</span></span><span class="when">${esc(rel(w.updated))}</span></a>`).join('')}</div>
-      ${ws.length > shown.length ? `<p style="text-align:center;margin-top:14px"><button type="button" class="linkbtn" id="warnall">Show all ${ws.length} warnings</button></p>` : ''}</section>`;
+    return `<section class="section" id="warnings"><h2 class="big-h">Current warnings <span class="hcount">${ws.length}</span></h2><p class="big-sub">Australian Warning System alerts issued by fire agencies${st ? ' in ' + STATE_NAME[st] : ''}, highest level first.${all ? '' : ' <a href="/warnings/">What the levels mean</a>'}</p>
+      <div class="warnlist">${shown.map(w => `<a class="wrow ${w.alert}" href="${w.href}">${awsSvg(w.alert, 26)}<span><span class="t">${esc(calm(w.title))}</span><span class="s">${w.state} · ${esc(ALERT_TXT[w.alert])}${w.sub ? ' · ' + esc(clip(calm(w.sub), 140)) : ''}</span></span><span class="when">${esc(rel(w.updated))}</span></a>`).join('')}</div>
+      ${ws.length > shown.length ? `<p class="showall"><button type="button" class="linkbtn" id="warnall">Show all ${ws.length} warnings</button></p>` : ''}</section>`;
   }
   // /warnings/: every current warning, then the served page's explainer of the levels (kept).
   const WARN_META = { path: '/warnings/', title: 'Bushfire warnings and alerts in Australia today - Bushfire Map',
@@ -4270,46 +4318,47 @@ AUF.util = (function () {
   function warningsView() {
     const loading = AUF.adapters.some(a => !S.byAdapter[a.id] && (!S.adStatus[a.id] || S.adStatus[a.id].state === 'loading'));
     const list = warnList(null, true);
-    return `<a class="back" href="/">← All fires</a>
-      <header class="statehead"><h1>Bushfire warnings</h1><hr><p class="lede">Every bushfire warning current across Australia, from each state and territory fire agency, and what each warning level means.</p></header>
+    return `      <header class="statehead"><h1>Bushfire warnings</h1><p class="lede">Every bushfire warning current across Australia, from each state and territory fire agency, and what each warning level means.</p></header>
       ${list || `<section class="section" id="warnings"><h2 class="big-h">Current warnings</h2><p class="big-sub">${loading ? 'Loading warnings from state agencies…' : 'No bushfire warnings are current in the state agency feeds this map reads.'}</p></section>`}
       ${kept('/warnings/')}`;
   }
-  function tfbLine() {
+  function tfbLine(only) {
     const t = S.tfb;
-    if (!t) return '<div class="tfbline"><strong>Total fire bans</strong>checking…</div>';
+    if (!t) return '<div class="tfbline"><strong>Total fire bans today:</strong> loading…</div>';
+    if (only) { const v = t[only]; if (!v || v.today == null) return ''; const what = only === 'QLD' ? 'Local fire bans' : 'Total fire ban';
+      return `<div class="tfbline"><strong>${what} today:</strong> ${v.today ? `<span class="ban">Yes${v.districts && v.districts.length ? ' – ' + esc(v.districts.join(', ')) : ''}</span>` : 'None declared'}</div>`; }
     const on = [], local = [], unk = [];
     // WA bans are declared per council; QLD councils declare local fire bans, which are not Total Fire Bans.
     const where = (v, s) => v.districts && v.districts.length ? ` (${v.districts.length === 1 ? esc(v.districts[0]) : v.districts.length + (s === 'WA' || s === 'QLD' ? ' councils' : ' districts')})` : '';
     STATES.forEach(s => { const v = t[s]; if (!v || v.today == null) unk.push(s); else if (v.today) (s === 'QLD' ? local : on).push(`<a href="${stateHref(s)}">${s}</a>${where(v, s)}`); });
-    return `<div class="tfbline"><strong>Total fire ban today</strong>${on.length ? `<span class="ban">${on.join(', ')}</span>` : 'None declared'}${local.length ? ` · <span class="ban">${local.join(', ')}: local fire ban${t.QLD.districts.length === 1 ? '' : 's'}</span>` : ''}${unk.length ? ` <span style="color:var(--ink-3)">· ${unk.join(', ')}: check the state agency</span>` : ''}</div>`;
+    return `<div class="tfbline"><strong>Total fire bans today:</strong> ${on.length ? `<span class="ban">${on.join(', ')}</span>` : 'None declared'}${local.length ? ` · <span class="ban">${local.join(', ')}: local fire ban${t.QLD.districts.length === 1 ? '' : 's'}</span>` : ''}${unk.length ? ` <span style="color:var(--ink-3)">· ${unk.join(', ')}: not published here</span>` : ''}</div>`;
   }
   const banNoun = (s) => s === 'QLD' ? 'Local fire ban' : 'Total fire ban';
 
   // ---------- views ----------
   function homeView() {
-    const act = S.fires.filter(f => cat(f) === 'active');
     const lv = (l) => allWarnings().filter(w => w.alert === l).length;
-    const hs = hot24(S.hotspots);
-    const stat = (big, txt, extra) => `<div class="astat${big === 0 ? ' zero' : ''}">${extra || ''}<b>${big == null ? '…' : big.toLocaleString('en-AU')}</b><span>${txt}</span></div>`;
-    const cards = STATES.map(s => {
-      const fs = S.fires.filter(f => f.state === s), a = fs.filter(f => cat(f) === 'active'), w = allWarnings(s);
+    const busy = loadingFires(), hs = hot24(S.hotspots), hs72 = S.hotspots ? S.hotspots.features.length : null;
+    const cnt = (v) => busy || v == null ? '…' : v.toLocaleString('en-AU');
+    const rows = STATES.map(s => {
+      const a = S.fires.filter(f => f.state === s && cat(f) === 'active'), w = allWarnings(s);
       const big = a.filter(hasSize).sort((x, y) => y.sizeHa - x.sizeHa)[0];
       const tfb = S.tfb && S.tfb[s] && S.tfb[s].today;
       const ad = AUF.adapters.find(x => x.state === s), st = ad && S.adStatus[ad.id];
-      const hsN = hot24(S.hotspots, s);
-      return `<a class="scard" href="${stateHref(s)}"><h3>${STATE_NAME[s]}<span>${s}</span></h3>
-        <div class="counts">${s === 'NT' ? `<span>Satellite only · <b>${hsN == null ? '…' : hsN.toLocaleString('en-AU')}</b> hotspots</span>` : `<span><b>${a.length}</b> active</span><span><b>${w.length}</b> warning${w.length === 1 ? '' : 's'}</span><span><b>${hsN == null ? '…' : hsN.toLocaleString('en-AU')}</b> hotspots</span>`}</div>
-        <div class="lg">${s === 'NT' ? 'No public incident feed. See PFES for official info.' : st && st.state === 'err' ? '<span style="color:var(--em-ink)">Feed unavailable</span>' : big ? `Largest: <strong>${esc(prettyName(big.name))}</strong> · ${esc(fmtHa(big.sizeHa))} ha` : a.length ? 'Sizes not yet reported' : 'No active fires listed'}${tfb ? ` · <span style="color:var(--em-ink);font-weight:700">${banNoun(s)}</span>` : ''}</div></a>`;
+      const down = st && st.state === 'err';
+      return `<tr><td><a href="${stateHref(s)}">${STATE_NAME[s]}</a>${tfb ? `<span class="ban mob">${banNoun(s)}</span>` : ''}</td>${s === 'NT'
+        ? '<td class="n muted">–</td><td class="n muted">–</td><td class="muted">No public incident feed; satellite data only</td>'
+        : down ? '<td class="n muted">–</td><td class="n muted">–</td><td class="ban">Agency feed unavailable</td>'
+        : `<td class="n">${cnt(a.length)}</td><td class="n">${cnt(w.length)}</td><td>${big ? `${esc(prettyName(big.name))} <span class="muted">${esc(fmtHa(big.sizeHa))} ha</span>` : '<span class="muted">–</span>'}</td>`}<td>${tfb ? `<span class="ban">${banNoun(s)}</span>` : ''}</td></tr>`;
     }).join('');
-    const strip = `<div class="alertstrip">${stat(lv('emergency'), 'Emergency Warnings', awsSvg('emergency', 26))}${stat(lv('watch_act'), 'Watch and Act', awsSvg('watch_act', 26))}${stat(lv('advice'), 'Advice', awsSvg('advice', 26))}${stat(hs, 'Satellite hotspots in the last 24 h')}</div>`;
+    const sum = `<p class="alertsum"><span>${awsSvg('emergency', 16)}<b>${cnt(lv('emergency'))}</b> Emergency Warning${lv('emergency') === 1 ? '' : 's'}</span><span>${awsSvg('watch_act', 16)}<b>${cnt(lv('watch_act'))}</b> Watch and Act</span><span>${awsSvg('advice', 16)}<b>${cnt(lv('advice'))}</b> Advice</span><span>Satellite hotspots: <b>${hs == null ? '…' : hs.toLocaleString('en-AU')}</b> in the last 24 h${hs72 ? `, ${hs72.toLocaleString('en-AU')} in 3 days` : ''}</span></p>`;
     // Skin test: the Public Notice look leads with the warning counts, above the map.
     return `<div class="home-top"><h1>Australia bushfire map</h1><span>Active fires, warnings and satellite hotspots</span></div>
-      ${PN ? strip : ''}${mapCard({})}${PN ? '' : strip}
+      ${PN ? sum : ''}${mapCard({})}${PN ? '' : sum}
       ${tfbLine()}
       <section class="section" id="top-fires"><h2 class="big-h">Top active fires</h2><p class="big-sub">The largest fires burning in Australia, ranked by known size.</p>${rankTable(null)}</section>
       ${warnList(null)}
-      <section class="section" id="states"><h2 class="big-h">By state</h2><p class="big-sub">State pages show incidents reported by each state or territory fire agency, with fire danger ratings by district.</p><div class="stategrid">${cards}</div></section>
+      <section class="section" id="states"><h2 class="big-h">By state</h2><p class="big-sub">State pages show incidents reported by each state or territory fire agency, with fire danger ratings by district.</p><div class="tablewrap"><table class="statetable"><thead><tr><th>State or territory</th><th class="n">Active fires</th><th class="n">Warnings</th><th>Largest fire</th><th>Fire ban today</th></tr></thead><tbody>${rows}</tbody></table></div></section>
       ${kept('/')}`;
   }
 
@@ -4317,100 +4366,100 @@ AUF.util = (function () {
     const ad = AUF.adapters.find(a => a.state === st), as = ad && S.adStatus[ad.id];
     // NT has no incident feed: its page is dated by the hotspot feed instead.
     const latest = st === 'NT' ? (S.hotspotsAt ? new Date(S.hotspotsAt) : null) : as && as.at ? new Date(as.at) : null;
-    const stamp = (d) => d.toLocaleString('en-AU', { timeZone: U.TZ[st], day: 'numeric', month: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
-    const updatedLine = latest ? (st === 'NT' ? 'Hotspots updated ' : 'Updated ') + esc(stamp(latest)) : (st === 'NT' ? (S.hotspotErr ? '' : 'Loading…') : as && as.state === 'err' ? '' : 'Loading…');
+    const stamp = (d) => fmtTime(d.toISOString(), st);
+    const updatedLine = latest ? (st === 'NT' ? 'Hotspots updated ' : 'Updated ') + esc(stamp(latest)) + (ad && as && as.state !== 'err' ? ' from ' + esc(ad.label) : '') : (st === 'NT' ? (S.hotspotErr ? '' : 'Loading…') : as && as.state === 'err' ? '' : 'Loading…');
     // Licence conditions (EMV, TFS): the last time an update was received from the feed, shown next to the data, plus
     // each agency's attribution and any disclaimer it requires.
-    const credit = ad ? `<p class="attrib">${as && as.at ? `Last received from ${esc(ad.label)}: ${esc(stamp(new Date(as.at)))}. ` : ''}${esc(ad.attribution)}${ad.licenceUrl ? ` · <a href="${esc(ad.licenceUrl)}" target="_blank" rel="noopener">Licence notice</a>` : ''}</p>${ad.disclaimer ? `<p class="attrib">${ad.disclaimerLink ? esc(ad.disclaimer).replace(esc(ad.disclaimerLink.text), `<a href="${esc(ad.disclaimerLink.url)}" target="_blank" rel="noopener">${esc(ad.disclaimerLink.text)}</a>`) : esc(ad.disclaimer)}</p>` : ''}` : '';
+    const credit = ad ? `<p class="attrib">${esc(ad.attribution)}${ad.licenceUrl ? ` · <a href="${esc(ad.licenceUrl)}" target="_blank" rel="noopener">Licence notice</a>` : ''}</p>${ad.disclaimer ? `<p class="attrib">${ad.disclaimerLink ? esc(ad.disclaimer).replace(esc(ad.disclaimerLink.text), `<a href="${esc(ad.disclaimerLink.url)}" target="_blank" rel="noopener">${esc(ad.disclaimerLink.text)}</a>`) : esc(ad.disclaimer)}</p>` : ''}` : '';
     const lede = st === 'NT'
       ? `Track fires in the Northern Territory with satellite hotspots from Geoscience Australia and NAFI burnt-area mapping. NT Fire and Rescue doesn't publish a reusable incident feed, so official NT incidents and warnings are linked below.`
       : STATE_LEDE[st] || `Track active ${STATE_NAME[st]} bushfires on a live ${st} fire map. See fires in ${STATE_NAME[st]} today – location, size and status – with official warnings from ${ad ? esc(ad.label) : 'the state fire agency'}, fire danger ratings by district and satellite hotspots.`;
-    const agencyCard = st === 'NT'
-      ? `<div class="agency"><span>Official NT incidents: <a href="https://www.pfes.nt.gov.au/incidentmap" target="_blank" rel="noopener">PFES Fire Incident Map ↗</a> · <a href="https://www.securent.nt.gov.au/" target="_blank" rel="noopener">SecureNT ↗</a> · Burnt areas: <a href="https://firenorth.org.au/nafi3/" target="_blank" rel="noopener">NAFI ↗</a></span></div>`
-      : ad ? `<div class="agency"><span><span class="dotok ${as ? (as.state === 'err' ? 'err' : as.state === 'loading' && !S.byAdapter[ad.id] ? 'loading' : '') : 'loading'}"></span>${as && as.state === 'err' ? `<strong>${esc(ad.label)} feed unavailable</strong> — ${esc(as.error)}` : `Data from <strong>${esc(ad.label)}</strong>${as && as.count != null ? ` · ${as.count} incidents` : ''}${as && as.at ? ` · fetched ${esc(rel(new Date(as.at).toISOString()))}` : ''}`}</span><a href="${esc(ad.homepage)}" target="_blank" rel="noopener">Official ${esc(st)} incidents ↗</a></div>` : '';
-    return `<a class="back" href="/#/states">← All states</a>
-      <header class="statehead"><h1>${STATE_NAME[st]} fire map</h1><hr><p class="lede">${lede}</p><p class="updated-line">${updatedLine}</p><a class="nearbtn" href="/fires-near-me/" data-near-gps>${ICON.map} Show fires near me</a></header>
+    const agencyCard = ad && as && as.state === 'err' ? `<p class="agency" style="color:var(--em-ink)"><span class="dotok err"></span>${esc(ad.label)} feed unavailable. Check <a href="${esc(ad.homepage)}" target="_blank" rel="noopener">${esc(ad.label)}${ICON.ext}</a>.</p>` : '';
+    return `<a class="back" href="/#/states">All states</a>
+      <header class="statehead"><h1>${STATE_NAME[st]} fire map</h1><p class="lede">${lede}</p><p class="updated-line">${updatedLine}</p>${agencyCard}<a class="nearbtn" href="/fires-near-me/" data-near-gps>Show fires near me</a></header>
       ${mapCard({ st, tabs: true })}
-      ${tfbLine()}
+      ${tfbLine(st)}
       ${warnList(st)}
       ${st === 'NT' ? '' : `<section class="section" id="top-fires"><h2 class="big-h">Top active fires</h2><p class="big-sub">The largest fires burning in ${STATE_NAME[st]}, ranked by known size.</p>${rankTable(st)}</section>`}
       <section class="section" id="danger"><h2 class="big-h">Fire danger by district</h2><p class="big-sub">Australian Fire Danger Rating System forecasts for ${STATE_NAME[st]}'s fire weather districts.</p><div class="panel"><div class="tablewrap" id="fdrtable"><div class="loading">Loading fire danger ratings</div></div></div></section>
-      <section class="section">${agencyCard}${credit}</section>
-      ${kept(stateHref(st)) || '<a class="viewall" href="/#/states">View all states →</a>'}`;
+      <section class="section">${st === 'NT' ? `<p class="agency">Official NT incidents: <a href="https://www.pfes.nt.gov.au/incidentmap" target="_blank" rel="noopener">PFES Fire Incident Map${ICON.ext}</a> · <a href="https://www.securent.nt.gov.au/" target="_blank" rel="noopener">SecureNT${ICON.ext}</a> · Burnt areas: <a href="https://firenorth.org.au/nafi3/" target="_blank" rel="noopener">NAFI${ICON.ext}</a></p>` : ad ? `<p class="agency">Data from <strong>${esc(ad.label)}</strong>${as && as.count != null ? ` · ${as.count} incidents` : ''} · <a href="${esc(ad.homepage)}" target="_blank" rel="noopener">Official ${esc(st)} incidents${ICON.ext}</a></p>` : ''}${credit}</section>
+      ${kept(stateHref(st)) || '<a class="viewall" href="/#/states">View all states</a>'}`;
   }
 
   // A uid that isn't listed: wait only for the feed that owns it (the uid prefix is the adapter id), and say so when
   // that feed is down rather than claiming the incident closed.
   function missingView(uid, what) {
     const ad = AUF.adapters.find(a => a.id === String(uid).split(':')[0]), as = ad && S.adStatus[ad.id], have = ad && S.byAdapter[ad.id];
-    const stateLink = ad ? `<a class="viewall" style="text-align:center" href="${stateHref(ad.state)}">View ${STATE_NAME[ad.state]} fires →</a>` : '';
+    const stateLink = ad ? `<a class="viewall" href="${stateHref(ad.state)}">${STATE_NAME[ad.state]} fires</a>` : '';
     let body;
     // A retry keeps the last error until it succeeds, so a feed that is down doesn't flash back to "Loading" every 90 s.
     if (ad && !have && (!as || (as.state === 'loading' && !as.error))) body = `<div class="loading">Loading ${what}</div>`;
-    else if (ad && !have && as.error) body = `<h1 class="big-h" style="font-size:30px">${esc(ad.label)} feed unavailable</h1><p class="big-sub">This ${what} can't be shown while the agency's feed is unreachable. The page will update when the feed is back. Meanwhile, check <a href="${esc(ad.homepage)}" target="_blank" rel="noopener">${esc(ad.label)} ↗</a>.</p>${stateLink}`;
+    else if (ad && !have && as.error) body = `<h1 class="big-h" style="font-size:30px">${esc(ad.label)} feed unavailable</h1><p class="big-sub">This ${what} can't be shown while the agency's feed is unreachable. The page will update when the feed is back. Meanwhile, check <a href="${esc(ad.homepage)}" target="_blank" rel="noopener">${esc(ad.label)}${ICON.ext}</a>.</p>${stateLink}`;
     else body = what === 'fire' ? `<h1 class="big-h" style="font-size:30px">Fire not found</h1><p class="big-sub">This incident is no longer in the agency's feed. It may have been closed or merged.</p>${stateLink}` : `<h1 class="big-h" style="font-size:30px">Warning no longer current</h1>${stateLink}`;
     if (!(ad && !have && (!as || (as.state === 'loading' && !as.error)))) trackMissing(uid, what, ad && !have ? 'feed_down' : ad ? 'not_found' : 'unknown_source');
-    return `<a class="back" href="/">← All fires</a><div class="empty" style="padding:60px 0">${body}</div>`;
+    return `<div style="padding:40px 0">${body}</div>`;
   }
   function fireView(f, uid) {
     if (!f) return missingView(uid, 'fire');
     const ad = adapterFor(f), c = cat(f);
-    const kindBadge = c === 'planned' ? `<span class="badge rx">${ICON.flame} planned burn</span>` : `<span class="badge">${ICON.flame} ${esc(KIND_TXT[f.kind] || 'fire')}</span>`;
-    const statusBadge = c === 'planned' ? '' : c === 'controlled' ? `<span class="badge ctrl">${ICON.check} under control</span>` : `<span class="badge">${ICON.tri} active fire</span>`;
-    const steps = { out_of_control: 1, being_controlled: 2, under_control: 3 }[f.status] || 0;
-    const sfill = { out_of_control: 'var(--ooc)', being_controlled: 'var(--bc)', under_control: 'var(--uc)' }[f.status] || 'var(--unk)';
     const extra = f.extra ? Object.entries(f.extra).filter(([, v]) => v != null && v !== '') : [];
     const take = (re) => { const i = extra.findIndex(([k]) => re.test(k)); return i >= 0 ? extra.splice(i, 1)[0][1] : null; };
     const cause = take(/^cause$/i), region = take(/region|district/i), behaviour = take(/behaviou?r/i), basis = take(/^size basis$/i);
+    // Fields that repeat another row: the agency's incident number (shown as Incident ID) and its own perimeter note.
+    for (let i = extra.length - 1; i >= 0; i--) { const [k, v] = extra[i]; if (String(v) === String(f.sourceId) || ((f.extentSource || f.geometry) && /fire shape|perimeter/i.test(k))) extra.splice(i, 1); }
     const causeUnk = cause && /^(unknown|undetermined|not known|under investigation|tbc|tba)$/i.test(String(cause).trim());
-    // A planned burn's size is usually the whole planned area (DBCA: "indicative area"), not what has burned.
     const unlit = c === 'planned' && /no prior ignitions|not (yet )?(started|commenced|lit)/i.test(f.statusLabel || '');
-    const sizeK = c === 'planned' && (unlit || f.status === 'unknown') ? 'Planned area (ha)' : c === 'planned' || basis ? 'Burn area (ha)' : 'Hectares burned';
-    const sizeNote = [unlit ? 'Not yet lit' : '', basis || '', f.sizeHa === 0 ? 'Agency lists 0 ha' : ''].filter(Boolean).join(' · ');
+    const sizeK = c === 'planned' && (unlit || f.status === 'unknown') ? 'Planned area' : c === 'planned' || basis ? 'Burn area' : 'Area burnt';
+    const sizeNote = [unlit ? 'Not yet lit' : '', basis || ''].filter(Boolean).join(' · ');
     const lbl = f.resourcesLabel || '', rm = /^(\d+)\s*/.exec(lbl), rest = rm && +rm[1] === f.resources ? lbl.slice(rm[0].length) : lbl;
+    const resources = f.resources != null ? `${esc(f.resources)} ${esc(rest || 'resources')}` : f.resourcesLabel ? esc(f.resourcesLabel) : null;
     const linkedW = S.warnings.filter(w => w.alert && w.fireUid === f.uid).sort((a, b) => ALERT_RANK[b.alert] - ALERT_RANK[a.alert]);
-    return `<a class="back" href="${stateHref(f.state)}">← ${STATE_NAME[f.state]} fires</a>
+    const causeTxt = causeUnk ? 'Under investigation' : cause ? cause.charAt(0).toUpperCase() + cause.slice(1) : null;
+    const row = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : '';
+    return `<a class="back" href="${stateHref(f.state)}">${STATE_NAME[f.state]} fires</a>
       <div class="firehead">
-        <div><h1>${esc(prettyName(f.name))}</h1><div class="badges">${statusBadge}${kindBadge}${f.alert ? `<span class="badge aws ${f.alert}">${awsSvg(f.alert, 16)}${esc(f.alertLabel || ALERT_TXT[f.alert])}</span>` : ''}</div>
-          <p class="updated-line">${f.updated ? 'Updated ' + esc(fmtTime(f.updated, f.state)) : 'Update time not published'}</p></div>
-        <div class="fh-right">
-          <div class="sizecard"><div class="k">${sizeK}</div>${hasSize(f) ? `<div class="v">${esc(fmtHa(f.sizeHa))}</div>` : `<div class="v na">${f.sizeHa === 0 ? 'Not yet sized' : 'Not reported'}</div>`}${sizeNote ? `<div class="sn">${esc(sizeNote)}</div>` : ''}</div>
-          <div class="facts"><div><div class="k">State</div><a class="v" href="${stateHref(f.state)}">${STATE_NAME[f.state].replace('Australian Capital Territory', 'ACT')} →</a></div><div><div class="k">Council area</div><div class="v" id="f-lga">${esc(f.lga || '—')}</div></div></div>
-        </div>
-        <div class="statusbar"><div class="k">${c === 'planned' ? 'Burn status' : 'Status'}</div>
-          <div class="sbrow"><span class="lab ${stCls(f)}">${esc(statusLabel(f))}</span><div><div class="steps" style="--sfill:${sfill}">${[1, 2, 3].map(i => `<i class="${i <= steps ? 'on' : ''}"></i>`).join('')}</div><div class="steplabels"><span>Out of control</span><span>Being controlled</span><span>Under control</span></div></div></div></div>
+        <h1>${esc(prettyName(f.name))}</h1>
+        ${f.alert ? `<div class="badges"><span class="badge aws ${f.alert}">${awsSvg(f.alert, 16)}${esc(f.alertLabel || ALERT_TXT[f.alert])}</span></div>` : ''}
+        <p class="updated-line">${f.updated ? 'Updated ' + esc(fmtTime(f.updated, f.state)) + ' by ' + esc(ad.label || f.source) : 'Update time not published'}</p>
+        <dl class="keyfacts">
+          <div><dt>Status</dt><dd class="stat ${stCls(f)}">${esc(c === 'planned' ? 'Planned burn' : agencyStatus(f))}${c === 'planned' && f.statusLabel ? `<small>${esc(agencyStatus(f))}</small>` : ''}</dd></div>
+          <div><dt>${sizeK}</dt><dd>${hasSize(f) ? esc(fmtHa(f.sizeHa)) + ' ha' : 'Not reported'}${sizeNote ? `<small>${esc(sizeNote)}</small>` : ''}</dd></div>
+          <div><dt>Council area</dt><dd id="f-lga">${esc(f.lga || '–')}</dd></div>
+          <div><dt>Nearest town</dt><dd id="d-town"><span style="color:var(--ink-3);font-weight:400">Looking up…</span></dd></div>
+        </dl>
       </div>
-      ${f.headline || f.body ? `<div class="warncard ${f.alert || ''}">${PN && f.alert && f.headline ? `<div class="badges"><span class="badge aws ${f.alert}">${awsSvg(f.alert, 16)}${esc(f.alertLabel || ALERT_TXT[f.alert])}</span></div>` /* skin test: the level leads the warning band */ : ''}${f.headline ? `<h3>${esc(f.headline)}</h3>` : ''}${f.body ? `<div class="wtxt">${esc(f.body)}</div>` : ''}<div class="wsrc">As published by ${esc(ad.label || f.source)}${f.updated ? ' · ' + esc(fmtTime(f.updated, f.state)) : ''}</div></div>` : ''}
-      ${linkedW.map(w => `<div class="warncard ${w.alert}"><div class="badges"><span class="badge aws ${w.alert}">${awsSvg(w.alert, 16)}${esc(w.alertLabel || ALERT_TXT[w.alert])}</span></div>${w.title ? `<h3>${esc(w.title)}</h3>` : ''}${w.body ? `<div class="wtxt">${esc(w.body)}</div>` : ''}<div class="wsrc">Also issued for this fire by ${esc(ad.label || f.source)}${w.updated ? ' · ' + esc(fmtTime(w.updated, w.state)) : ''} · <a href="${warnHref(w)}">Warning area map</a></div></div>`).join('')}
+      ${f.headline || f.body ? `<div class="warncard ${f.alert || ''}">${PN && f.alert && f.headline ? `<div class="badges"><span class="badge aws ${f.alert}">${awsSvg(f.alert, 16)}${esc(f.alertLabel || ALERT_TXT[f.alert])}</span></div>` /* skin test: the level leads the warning band */ : ''}${f.headline ? `<h3>${esc(calm(f.headline))}</h3>` : ''}${f.body ? `<div class="wtxt">${esc(f.body)}</div>` : ''}<div class="wsrc">From ${esc(ad.label || f.source)}${f.updated ? ', ' + esc(fmtTime(f.updated, f.state)) : ''}</div></div>` : ''}
+      ${linkedW.map(w => `<div class="warncard ${w.alert}"><div class="badges"><span class="badge aws ${w.alert}">${awsSvg(w.alert, 16)}${esc(w.alertLabel || ALERT_TXT[w.alert])}</span></div>${w.title ? `<h3>${esc(calm(w.title))}</h3>` : ''}${w.body ? `<div class="wtxt">${esc(w.body)}</div>` : ''}<div class="wsrc">Also issued for this fire by ${esc(ad.label || f.source)}${w.updated ? ', ' + esc(fmtTime(w.updated, w.state)) : ''} · <a href="${warnHref(w)}">Warning area map</a></div></div>`).join('')}
       <div class="firemap">${mapCard({ st: null, short: true, noChips: true })}</div>
-      <div class="divider"><span>Environment</span></div>
+      <div class="actions">${f.url ? `<a class="primary" href="${esc(f.url)}" target="_blank" rel="noopener">Official incident page${ICON.ext}</a>` : ''}${ad.homepage ? `<a href="${esc(ad.homepage)}" target="_blank" rel="noopener">${esc(ad.label || 'Agency')}${ICON.ext}</a>` : ''}</div>
+      <h2 class="sub-h">Weather and fire danger</h2>
       <div class="envgrid">
-        <div class="panel" id="p-now"><h4>Right now</h4><div class="loading">Loading weather</div></div>
-        <div class="panel" id="p-wx"><h4>Weather</h4><div class="loading">Loading forecast</div></div>
-        <div class="panel" id="p-fdr"><h4>Area fire danger</h4><div class="loading">Loading ratings</div></div>
-        <div class="panel" id="p-veg"><h4>Area vegetation</h4><div class="loading">Looking up vegetation</div></div>
+        <div class="panel" id="p-now"><h4>Now</h4><div class="loading">Loading weather</div></div>
+        <div class="panel" id="p-wx"><h4>Forecast</h4><div class="loading">Loading forecast</div></div>
+        <div class="panel" id="p-fdr"><h4>Fire danger rating</h4><div class="loading">Loading ratings</div></div>
+        <div class="panel" id="p-veg"><h4>Vegetation</h4><div class="loading">Looking up vegetation</div></div>
       </div>
-      <div class="divider"><span>Response</span></div>
-      <div class="panel"><div class="resp">
-        <div class="agency-big"><span class="circ">${ICON.agency}</span><div><div class="k">Lead agency</div><div class="v">${esc(f.agency || f.source || ad.label || '—')}</div></div></div>
-        <div class="lvl"><div><div class="k">Warning level</div><div class="lv">${f.alert ? esc(ALERT_TXT[f.alert]) : 'No warning in place'}</div></div><div class="lvlsteps">${['advice', 'watch_act', 'emergency'].map((l, i) => `<i style="${(ALERT_RANK[f.alert] || 0) > i ? 'background:' + AWS_COL[l] : ''}"></i>`).join('')}</div></div>
-        <div class="cell"><span class="circ">${ICON.truck}</span><div>${f.resources != null ? `<b>${esc(f.resources)}</b><span>${esc(rest ? (rest === lbl ? 'resources · ' + rest : rest) : 'resources assigned')}</span>` : f.resourcesLabel ? `<b style="font-size:18px">${esc(f.resourcesLabel)}</b>` : `<b style="font-size:18px">Not reported</b><span>Resources assigned</span>`}</div></div>
-        <div class="cell"><span class="circ">${ICON.map}</span><div><b style="font-size:18px">${esc(region || f.source)}</b><span>${region ? 'Region / district' : 'Reporting agency'}</span></div></div>
-      </div></div>
-      <div class="divider"><span>Details</span></div>
-      <div class="panel"><div class="det">
-        <div class="full"><div class="cause"><span class="circ" style="background:var(--rust-bg);color:var(--rust-ink)">${ICON.flame}</span><div><div class="t">${esc(causeUnk ? 'Undetermined' : cause ? cause.charAt(0).toUpperCase() + cause.slice(1) : (c === 'planned' ? 'Planned burn' : 'Cause not reported'))}</div><div class="s">${causeUnk ? 'According to ' + esc(f.source) + ', the cause is still undetermined' : cause ? 'According to ' + esc(f.source) : c === 'planned' ? 'Lit and managed by the land or fire agency' : esc(ad.label || f.source) + " doesn't publish a cause in its live feed"}</div></div></div></div>
-        ${behaviour ? `<div class="full"><div class="k">Fire behaviour</div><div class="v">${esc(behaviour)}</div></div>` : ''}
-        <div><div class="k">Nearest town</div><div class="v" id="d-town"><span class="loading" style="padding:0">Looking up</span></div></div>
-        <div><div class="k">Location</div><div class="v">${esc(f.location || '—')}</div></div>
-        <div class="full"><div class="k">Overview</div><div class="v">${esc(overview(f))}</div></div>
-        ${extra.length ? `<div class="full"><dl class="kvx">${extra.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? fmtTime(v, f.state) : v)}</dd>`).join('')}</dl></div>` : ''}
-        <div class="full"><dl class="kvx"><dt>Type</dt><dd>${esc(f.typeLabel || KIND_TXT[f.kind])}</dd>${f.started ? `<dt>Reported</dt><dd>${esc(fmtTime(f.started, f.state))}</dd>` : ''}<dt>Incident ID</dt><dd>${esc(f.sourceId || f.uid)}</dd><dt>Coordinates</dt><dd>${f.lat.toFixed(4)}, ${f.lon.toFixed(4)}</dd>${f.extentSource || f.geometry ? `<dt>Perimeter mapped</dt><dd>${esc(f.extentSource || f.source)}${f.extentCaptured ? ' · ' + esc(fmtTime(f.extentCaptured, f.state)) : ''}</dd>` : ''}<dt>Protected area</dt><dd id="d-park">…</dd></dl></div>
-      </div></div>
-      <div class="divider"><span>Satellite</span></div>
-      <div class="panel" id="p-hot"><h4>Hotspots within 10 km</h4><div class="loading">Querying satellites</div></div>
-      <div class="actions">${f.url ? `<a class="primary" href="${esc(f.url)}" target="_blank" rel="noopener">Official incident page ↗</a>` : ''}${ad.homepage ? `<a href="${esc(ad.homepage)}" target="_blank" rel="noopener">${esc(ad.label || 'Agency')} ↗</a>` : ''}</div>
-      <a class="viewall" href="${stateHref(f.state)}">View all ${STATE_NAME[f.state]} fires →</a>`;
+      <h2 class="sub-h">Satellite hotspots within 10 km</h2>
+      <div class="panel" id="p-hot"><div class="loading">Checking satellite data</div></div>
+      <h2 class="sub-h">Details</h2>
+      <dl class="kvx">
+        ${row('Overview', esc(overview(f)))}
+        ${row('Warning', f.alert ? `<span class="lvl-${f.alert}">${awsSvg(f.alert, 14)}${esc(ALERT_TXT[f.alert])}</span>` : 'None')}
+        ${row('Lead agency', esc(f.agency || f.source || ad.label || '–'))}
+        ${row('Resources', resources || 'Not reported')}
+        ${row('Region', region ? esc(region) : null)}
+        ${row('Cause', causeTxt ? esc(causeTxt) : c === 'planned' ? null : 'Not reported')}
+        ${row('Behaviour', behaviour ? esc(behaviour) : null)}
+        ${row('Location', f.location ? esc(calm(f.location)) : null)}
+        ${row('Type', esc(c === 'planned' ? 'Planned burn' : (f.typeLabel || KIND_TXT[f.kind] || 'fire').replace(/^./, m => m.toUpperCase())))}
+        ${row('Reported', f.started ? esc(fmtTime(f.started, f.state)) : null)}
+        ${extra.map(([k, v]) => row(esc(k), esc(/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? fmtTime(v, f.state) : calm(v)))).join('')}
+        ${row('Perimeter mapped', f.extentSource || f.geometry ? esc(String(f.extentSource || f.source).replace(/\s*\(SLIP [^)]*\)/, '')) + (f.extentCaptured ? ', ' + esc(fmtTime(f.extentCaptured, f.state)) : '') : null)}
+        ${row('Protected area', '<span id="d-park">…</span>')}
+        ${row('Incident ID', esc(f.sourceId || f.uid))}
+        ${row('Coordinates', `${f.lat.toFixed(4)}, ${f.lon.toFixed(4)}`)}
+      </dl>
+      <a class="viewall" href="${stateHref(f.state)}">All ${STATE_NAME[f.state]} fires</a>`;
   }
   function overview(f) {
     const nm = prettyName(f.name), started = fmtDay(f.started, f.state), size = hasSize(f) ? fmtHa(f.sizeHa) + ' ha' : null;
@@ -4421,12 +4470,12 @@ AUF.util = (function () {
   function warningView(w, uid) {
     if (!w) return missingView(uid, 'warning');
     const ad = adapterFor(w), lf = linkedFire(w);
-    return `<a class="back" href="${stateHref(w.state)}">← ${STATE_NAME[w.state]} fires</a>
-      <div class="firehead"><div><h1 style="font-size:clamp(30px,5vw,46px)">${esc(w.title || ALERT_TXT[w.alert])}</h1><div class="badges"><span class="badge aws ${w.alert}">${awsSvg(w.alert, 16)}${esc(w.alertLabel || ALERT_TXT[w.alert])}</span></div><p class="updated-line">${w.updated ? 'Issued ' + esc(fmtTime(w.updated, w.state)) : ''}</p></div></div>
-      ${w.body ? `<div class="warncard ${w.alert}"><div class="wtxt">${esc(w.body)}</div><div class="wsrc">As published by ${esc(ad.label || '')}</div></div>` : ''}
+    return `<a class="back" href="${stateHref(w.state)}">${STATE_NAME[w.state]} fires</a>
+      <div class="firehead"><div><h1>${esc(calm(w.title || ALERT_TXT[w.alert]))}</h1><div class="badges"><span class="badge aws ${w.alert}">${awsSvg(w.alert, 16)}${esc(w.alertLabel || ALERT_TXT[w.alert])}</span></div><p class="updated-line">${w.updated ? 'Issued ' + esc(fmtTime(w.updated, w.state)) : ''}</p></div></div>
+      ${w.body ? `<div class="warncard ${w.alert}"><div class="wtxt">${esc(w.body)}</div><div class="wsrc">From ${esc(ad.label || '')}</div></div>` : ''}
       ${w.geometry ? `<div class="firemap">${mapCard({ short: true, noChips: true })}</div>` : ''}
-      <p class="note">${lf ? `This warning is issued for <a href="${fireHref(lf.uid)}">${esc(prettyName(lf.name))}</a>, alongside that fire's ${esc(ALERT_TXT[lf.alert] || 'main warning')}.` : `This warning wasn't matched to a fire in ${esc(ad.label || 'the agency')}'s incident list. It may cover smoke, several fires, or a fire still being mapped.`}</p>
-      <div class="actions">${w.url ? `<a class="primary" href="${esc(w.url)}" target="_blank" rel="noopener">Official warning ↗</a>` : ''}${ad.homepage ? `<a href="${esc(ad.homepage)}" target="_blank" rel="noopener">${esc(ad.label)} ↗</a>` : ''}</div>`;
+      <p class="note">${lf ? `This warning is issued for <a href="${fireHref(lf.uid)}">${esc(prettyName(lf.name))}</a>, alongside that fire's ${esc(ALERT_TXT[lf.alert] || 'main warning')}.` : `This warning may cover smoke, several fires, or a fire not yet on the map.`}</p>
+      <div class="actions">${w.url ? `<a class="primary" href="${esc(w.url)}" target="_blank" rel="noopener">Official warning${ICON.ext}</a>` : ''}${ad.homepage ? `<a href="${esc(ad.homepage)}" target="_blank" rel="noopener">${esc(ad.label)}${ICON.ext}</a>` : ''}</div>`;
   }
 
   // ---------- fires near me ----------
@@ -4494,29 +4543,28 @@ AUF.util = (function () {
         ${hs != null ? `<p class="attrib">${hs.toLocaleString('en-AU')} satellite ${hs === 1 ? 'hotspot' : 'hotspots'} within ${NEAR_KM} km in the last 24 hours. A hotspot is a heat signature, not a confirmed fire.</p>` : ''}
         ${failed.length ? `<p class="attrib" style="color:var(--em-ink)">Feeds unavailable right now: ${failed.join(', ')}. Fires in those states may be missing.</p>` : ''}
         ${n.state === 'NT' ? '<p class="attrib">The NT doesn\'t publish a reusable incident feed. Check the <a href="https://www.pfes.nt.gov.au/incidentmap" target="_blank" rel="noopener">PFES Fire Incident Map</a>.</p>' : ''}
-        <p class="attrib">Distances are to each incident's reported location, not the fire's edge. Unofficial: follow your state fire agency and call 000 in an emergency.</p></div>`;
+        <p class="attrib">Distances are to each fire's reported location, not its edge.</p></div>`;
     }
-    const list = within.length ? `<section class="section" id="near-list"><h2 class="big-h">Fires within ${NEAR_KM} km</h2><p class="big-sub">Nearest first, from ${place}.</p>
-      <div class="warnlist">${within.map(x => `<a class="wrow" href="${fireHref(x.f.uid)}">${x.f.alert ? awsSvg(x.f.alert, 26) : `<span class="nkm">${esc(x.dir)}</span>`}<span><span class="t">${esc(prettyName(x.f.name))}</span><span class="s"><span class="stag">${x.f.state}</span>${esc(agencyStatus(x.f))}${hasSize(x.f) ? ' · ' + esc(fmtHa(x.f.sizeHa)) + ' ha' : ''}${x.f.alert ? ' · ' + esc(ALERT_TXT[x.f.alert]) : ''}</span></span><span class="when">${kmTxt(x.km)} ${esc(x.dir)}</span></a>`).join('')}</div></section>` : '';
-    return `<a class="back" href="/">← All fires</a>
-      <header class="statehead"><h1>Fires near me</h1><hr><p class="lede">Find bushfires near your location, or search for a town. The page lists fires reported by every state fire agency within ${NEAR_KM} km, nearest first.</p></header>
-      <div class="panel nearbox">
-        <button type="button" class="nearbtn" id="near-gps"${S.nearBusy ? ' disabled' : ''}>${ICON.map} Use my location</button>
-        <form id="near-form" class="nearform" role="search"><label class="vh" for="nq">Town or locality</label><input type="search" id="nq" placeholder="Or search a town, e.g. Bendigo" value="${esc(S.nearQ)}" autocomplete="off" enterkeyhint="search"><button type="submit"${S.nearBusy ? ' disabled' : ''}>Search</button></form>
+    const list = within.length ? `<section class="section" id="near-list"><h2 class="big-h">Fires within ${NEAR_KM} km of ${place}</h2>
+      <div class="warnlist">${within.map(x => `<a class="wrow" href="${fireHref(x.f.uid)}">${x.f.alert ? awsSvg(x.f.alert, 26) : `<span class="nkm">${esc(x.dir)}</span>`}<span><span class="t">${esc(prettyName(x.f.name))}</span><span class="s">${x.f.state} · ${esc(agencyStatus(x.f))}${hasSize(x.f) ? ' · ' + esc(fmtHa(x.f.sizeHa)) + ' ha' : ''}${x.f.alert ? ' · ' + esc(ALERT_TXT[x.f.alert]) : ''}</span></span><span class="when">${kmTxt(x.km)} ${esc(x.dir)}</span></a>`).join('')}</div></section>` : '';
+    return `<header class="statehead"><h1>Fires near me</h1><p class="lede">Find bushfires near your location, or search for a town. The page lists fires reported by every state fire agency within ${NEAR_KM} km, nearest first.</p></header>
+      <div class="nearbox">
+        <div class="nearrow"><button type="button" class="nearbtn" id="near-gps"${S.nearBusy ? ' disabled' : ''}>Use my location</button>
+        <form id="near-form" class="nearform" role="search"><label class="vh" for="nq">Town or locality</label><input type="search" id="nq" placeholder="or type a town, e.g. Bendigo" value="${esc(S.nearQ)}" autocomplete="off" enterkeyhint="search"><button type="submit"${S.nearBusy ? ' disabled' : ''}>Search</button></form></div>
         ${S.nearMsg ? `<p class="nearmsg" role="status">${esc(S.nearMsg)}</p>` : ''}
         ${S.nearHits && S.nearHits.length ? `<div class="nearhits">${S.nearHits.map((h, i) => `<button type="button" data-pick="${i}">${esc(h.label)}${h.state ? ' <span>' + h.state + '</span>' : ''}</button>`).join('')}</div>` : ''}
-        <p class="attrib">Your location is used only in this browser to measure distances. It isn't saved, added to the page address or sent to our analytics. Town search uses ABS place data.</p>
+        <p class="attrib">Your location stays on your device.</p>
       </div>
       ${answer}
       ${mapCard({ short: true })}
       ${list}
       ${n ? '' : warnList(null)}
-      ${kept('/fires-near-me/') || `<section class="section"><h2 class="big-h">Fire maps by state</h2><div class="nearstates">${STATES.map(s => `<a href="${stateHref(s)}">${STATE_NAME[s]}</a>`).join('')}</div></section>`}`;
+      ${kept('/fires-near-me/') || `<section class="section"><h2 class="big-h">Fire maps by state</h2><ul class="shell-links">${STATES.map(s => `<li><a href="${stateHref(s)}">${STATE_NAME[s]}</a></li>`).join('')}</ul></section>`}`;
   }
 
   // ---------- map drawing ----------
   function popupFor(f) {
-    return `<div class="pop"><h5>${esc(prettyName(f.name))}</h5><div class="meta"><span class="stag">${f.state}</span>${f.alert ? awsSvg(f.alert, 14) + `<span class="vh">${ALERT_TXT[f.alert]}</span>` : ''}<span class="stx ${stCls(f)}">${esc(cat(f) === 'planned' ? 'Planned burn' : statusLabel(f))}</span>${hasSize(f) ? `<span>${esc(fmtHa(f.sizeHa))} ha</span>` : ''}</div>${f.updated ? `<div class="meta" style="margin-top:3px">Updated ${esc(rel(f.updated))}</div>` : ''}<a class="go" href="${fireHref(f.uid)}">View fire →</a></div>`;
+    return `<div class="pop"><h5>${esc(prettyName(f.name))}</h5><div class="meta"><span class="stag">${f.state}</span>${f.alert ? awsSvg(f.alert, 14) + `<span class="vh">${ALERT_TXT[f.alert]}</span>` : ''}<span class="stx ${stCls(f)}">${esc(cat(f) === 'planned' ? 'Planned burn' : agencyStatus(f))}</span>${hasSize(f) ? `<span>${esc(fmtHa(f.sizeHa))} ha</span>` : ''}</div>${f.updated ? `<div class="meta" style="margin-top:3px">Updated ${esc(rel(f.updated))}</div>` : ''}<a class="go" href="${fireHref(f.uid)}">View fire</a></div>`;
   }
   const hotAge = (p) => { const t = Date.parse(p && p.t); return isNaN(t) ? (p && p.ageH) || 0 : (Date.now() - t) / 36e5; };
   const hot24 = (fc, st) => fc ? fc.features.filter(h => (!st || (h.properties || {}).state === st) && hotAge(h.properties) < 24).length : null;
@@ -4586,7 +4634,7 @@ AUF.util = (function () {
       if (linkedFire(w) && !selW) return;
       const pt = U.firstPoint(g); if (!pt) return;
       const wm = L.marker([pt[1], pt[0]], { icon: L.divIcon({ className: 'pin', html: awsSvg(w.alert, 22), iconSize: [22, 20], iconAnchor: [11, 13] }), zIndexOffset: 800, title: w.title || '', cat: 'warning', uid: w.uid })
-        .bindPopup(`<div class="pop"><h5>${esc(w.title || ALERT_TXT[w.alert])}</h5><div class="meta"><span class="stag">${w.state}</span>${esc(ALERT_TXT[w.alert])}</div><a class="go" href="${warnHref(w)}">View warning →</a></div>`);
+        .bindPopup(`<div class="pop"><h5>${esc(w.title || ALERT_TXT[w.alert])}</h5><div class="meta"><span class="stag">${w.state}</span>${esc(ALERT_TXT[w.alert])}</div><a class="go" href="${warnHref(w)}">View warning</a></div>`);
       wm.addTo(selW ? L_pins : L_fires);
     });
     // National extents not matched to a listed fire
@@ -4929,19 +4977,39 @@ AUF.util = (function () {
 
   // ---------- after render: wire controls, async enrichment ----------
   function persist() { prefs.ui = { extents: S.ui.extents, warnAreas: S.ui.warnAreas, show: S.ui.show }; prefs.table = Object.assign({}, S.table, { q: '', page: 1 }); savePrefs(); }
+  // Map layer menu: a button and a listbox (arrow keys, Home/End, Enter or Space to choose, Escape to close).
+  function layerMenu(v) {
+    const btn = $('#overlay', v), list = $('#overlay-list', v); if (!btn || !list) return;
+    const opts = Array.from(list.querySelectorAll('[role="option"]'));
+    const open = (focusSel) => { list.hidden = false; btn.setAttribute('aria-expanded', 'true'); if (focusSel) (opts.find(o => o.getAttribute('aria-selected') === 'true') || opts[0]).focus(); setTimeout(() => document.addEventListener('pointerdown', outside, true)); };
+    const close = (refocus) => { list.hidden = true; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', outside, true); if (refocus) btn.focus(); };
+    const outside = (e) => { if (!btn.contains(e.target) && !list.contains(e.target)) close(false); };
+    const choose = (o) => { const val = o.dataset.ov; close(true); if (val === S.ui.overlay) return; S.ui.overlay = val; track('overlay_changed', { overlay: val, view: S.route.view }); persist(); renderView(false); };
+    btn.onclick = () => (list.hidden ? open(true) : close(false));
+    btn.onkeydown = (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); open(true); } };
+    opts.forEach((o, i) => {
+      o.onclick = () => choose(o);
+      o.onkeydown = (e) => {
+        const go = (j) => { e.preventDefault(); opts[(j + opts.length) % opts.length].focus(); };
+        if (e.key === 'ArrowDown') go(i + 1); else if (e.key === 'ArrowUp') go(i - 1); else if (e.key === 'Home') go(0); else if (e.key === 'End') go(opts.length - 1);
+        else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(o); }
+        else if (e.key === 'Escape') { e.preventDefault(); close(true); }
+        else if (e.key === 'Tab') close(false);
+      };
+    });
+  }
   function afterRender() {
     const v = $('#view');
-    const ov = $('#overlay', v); if (ov) ov.onchange = () => { S.ui.overlay = ov.value; track('overlay_changed', { overlay: ov.value, view: S.route.view }); persist(); renderView(false); };
+    layerMenu(v);
     const se = $('#sw-ext', v); if (se) se.onchange = () => { S.ui.extents = se.checked; track('layer_toggled', { layer: 'perimeters', on: se.checked }); persist(); drawMap(true); };
     const sw = $('#sw-warn', v); if (sw) sw.onchange = () => { S.ui.warnAreas = sw.checked; track('layer_toggled', { layer: 'warning_areas', on: sw.checked }); persist(); drawMap(true); };
-    const ss = $('#sw-sat', v); if (ss) ss.onchange = () => { satOn = ss.checked; track('layer_toggled', { layer: 'satellite', on: ss.checked }); drawMap(true); };
     v.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { const k = b.dataset.show; S.ui.show[k] = !S.ui.show[k]; track('map_category_toggled', { category: k, on: S.ui.show[k] }); persist(); b.setAttribute('aria-pressed', S.ui.show[k]); drawMap(true); });
     v.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { track('state_tab_changed', { tab: b.dataset.tab, state: S.route.st || null }); S.ui.overlay = b.dataset.tab === 'forecast' ? 'danger' : 'hotspots'; persist(); renderView(false); });
     v.querySelectorAll('[data-day]').forEach(b => b.onclick = () => { S.ui.dangerDay = +b.dataset.day; track('danger_day_changed', { day: S.ui.dangerDay }); persist(); renderView(false); });
     const rq = $('#rq', v); if (rq) rq.oninput = (e) => { S.table.q = rq.value; S.table.page = 1; clearTimeout(searchTimer); const sv = S.route.view, sst = sv === 'state' ? S.route.st : null; searchTimer = setTimeout(() => { const q = S.table.q.trim(); if (q) track('fires_searched', { query: cleanQuery(q), query_length: q.length, result_count: tableRows(sst).length, kind: S.table.kind, include_controlled: S.table.controlled, within_days: S.table.within, view: sv, state: sst }); }, 1500); if (!e.isComposing && !composing) renderView(false); }; // compositionend renders
-    v.querySelectorAll('input[name="rk"]').forEach(x => x.onchange = () => { S.table.kind = x.value; track('table_filtered', { filter: 'kind', value: x.value }); S.table.page = 1; persist(); renderView(false); });
+    [$('#rkind', v)].filter(Boolean).forEach(x => x.onchange = () => { S.table.kind = x.value; track('table_filtered', { filter: 'kind', value: x.value }); S.table.page = 1; persist(); renderView(false); });
     const rc = $('#rctl', v); if (rc) rc.onchange = () => { S.table.controlled = rc.checked; track('table_filtered', { filter: 'include_under_control', value: rc.checked }); S.table.page = 1; persist(); renderView(false); };
-    v.querySelectorAll('[data-within]').forEach(b => b.onclick = () => { S.table.within = +b.dataset.within; track('table_filtered', { filter: 'updated_within_days', value: S.table.within }); S.table.page = 1; persist(); renderView(false); });
+    [$('#rwithin', v)].filter(Boolean).forEach(b => b.onchange = () => { S.table.within = +b.value; track('table_filtered', { filter: 'updated_within_days', value: S.table.within }); S.table.page = 1; persist(); renderView(false); });
     v.querySelectorAll('[data-sort]').forEach(b => b.onclick = () => { const k = b.dataset.sort, t = S.table; t.dir = t.sort === k ? (t.dir === 'asc' ? 'desc' : 'asc') : SORT_FIRST[k]; t.sort = k; t.page = 1; track('table_sorted', { sort: t.sort, dir: t.dir }); persist(); renderView(false); });
     v.querySelectorAll('[data-page]').forEach(b => b.onclick = () => { S.table.page = +b.dataset.page; renderView(false); const t = document.getElementById('top-fires'); if (t) t.scrollIntoView(); });
     const wa = $('#warnall', v); if (wa) wa.onclick = () => { S.warnAll = true; renderView(false); const r = $('#warnings .wrow:nth-child(7)'); if (r) r.focus({ preventScroll: true }); };
@@ -4986,9 +5054,9 @@ AUF.util = (function () {
     const n = w.now, a = w.aq;
     const arrow = n.windDeg != null ? `<svg viewBox="0 0 24 24" style="transform:rotate(${(n.windDeg + 180) % 360}deg)" aria-hidden="true"><path d="M12 3v18M12 3l-5 6M12 3l5 6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>` : '';
     const windWord = n.windKmh == null ? 'Wind' : n.windKmh < 6 ? 'Calm' : n.windKmh < 20 ? 'Light wind' : n.windKmh < 40 ? 'Moderate wind' : n.windKmh < 62 ? 'Strong wind' : 'Gale-force wind';
-    return `<div class="rightnow"><div class="temp">${wxIcon(n.code)}<span>${n.tempC != null ? Math.round(n.tempC) : '—'}<sup>°C</sup></span></div><div class="cond">${esc(n.text || '')}</div><div class="updated-line">Humidity ${n.rh != null ? Math.round(n.rh) + '%' : '—'}${w.past && w.past.precip24hMm != null ? ' · ' + w.past.precip24hMm.toFixed(1) + ' mm rain in 24 h' : ''}</div></div>
-      <div class="tiles2"><div><span class="circ">${arrow}</span><div class="tl"><b>${windWord}</b><span>${n.windKmh != null ? Math.round(n.windKmh) + ' km/h' : '—'} · ${esc(n.windDir || '')}${n.gustKmh != null ? ' · gusts ' + Math.round(n.gustKmh) : ''}</span></div></div>
-        <div>${a && a.pm25 != null ? `<span class="circ" style="background:${esc(a.color || '#ccc')};color:${/very|extreme/i.test(a.category) ? '#fff' : '#111'}">${Math.round(a.pm25)}</span><div class="tl"><b>${esc(a.category)}</b><span>Air quality · PM2.5 µg/m³</span></div>` : '<div class="tl"><b>—</b><span>Air quality</span></div>'}</div></div>`; // credited in the Sources dialog and footer, like every other feed
+    return `<div class="rightnow"><div class="temp">${wxIcon(n.code)}<span>${n.tempC != null ? Math.round(n.tempC) : '–'}<sup>°C</sup></span></div><div class="cond">${esc(n.text || '')}</div><div class="updated-line">Humidity ${n.rh != null ? Math.round(n.rh) + '%' : '–'}${w.past && w.past.precip24hMm != null ? ' · ' + w.past.precip24hMm.toFixed(1) + ' mm rain in 24 h' : ''}</div></div>
+      <div class="tiles2"><div><b>${windWord}</b>${arrow}${n.windKmh != null ? Math.round(n.windKmh) + ' km/h' : '–'} from the ${esc(n.windDir || '–')}${n.gustKmh != null ? ', gusts ' + Math.round(n.gustKmh) : ''}</div>
+        <div>${a && a.pm25 != null ? `<b><span class="aqdot" style="background:${esc(a.color || '#ccc')}"></span>${esc(a.category)} air quality</b>PM2.5 ${Math.round(a.pm25)} µg/m³` : '<b>Air quality</b>Not available'}</div></div>`; // credited in the Sources dialog and footer, like every other feed
   }
   function wxHtml(w, f) {
     if (!w || !w.daily || !w.daily.length) return '<div class="err">Forecast unavailable right now.</div>';
@@ -5006,15 +5074,16 @@ AUF.util = (function () {
   function vegHtml(c) {
     const v = c && c.vegetation;
     if (!v || !(v.group || v.subgroup)) return `<div class="err">${failedSrc(c, /^NVIS/) ? 'Vegetation data unavailable right now.' : 'No vegetation mapping at this point.'}</div>`;
-    return `<div class="vegrow"><span class="circ" style="background:var(--green-bg);color:var(--green-ink)">${ICON.leaf}</span><div><div class="t">${esc(v.group || v.subgroup)}</div>${v.subgroup && v.subgroup !== v.group ? `<div class="s">${esc(v.subgroup)}</div>` : ''}<div class="s">National Vegetation Information System</div></div></div>`;
+    const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+    return `<div class="vegrow"><div class="t">${esc(v.group || v.subgroup)}</div>${v.subgroup && norm(v.subgroup) !== norm(v.group) ? `<div class="s" style="color:var(--ink-2)">${esc(v.subgroup)}</div>` : ''}<div class="s">Source: National Vegetation Information System</div></div>`;
   }
   function ctxFill(c, f) {
     const t = c && c.nearestTown, el = $('#d-town');
     // A failed lookup shows "—", never a negative fact ("no town", "None"); a suburb fallback is labelled as such.
     const uclDown = failedSrc(c, /^ABS UCL/);
-    const near = t && (t.inside ? 'the fire is within this urban area' : t.distKm != null ? `${t.distKm < 1 ? '&lt;1' : Math.round(t.distKm)} km${t.bearing ? ' ' + esc(t.bearing) : ''} of the fire` : null);
-    if (el) el.innerHTML = t ? `${esc(t.name)}${near ? ` <span style="color:var(--ink-3)">· ${near}${t.population ? ' · pop. ' + Number(t.population).toLocaleString('en-AU') : ''}</span>` : ''}`
-      : c && c.suburb ? `${esc(c.suburb)} <span style="color:var(--ink-3)">· locality${uclDown ? '' : '; no town within 50 km'}</span>` : uclDown ? '—' : 'No town within 50 km';
+    const near = t && (t.inside ? 'fire is within the town' : t.distKm != null ? `${t.distKm < 1 ? 'under 1' : Math.round(t.distKm)} km${t.bearing ? ' ' + esc(t.bearing) : ''} of the fire` : null);
+    if (el) el.innerHTML = t ? `${esc(t.name)}${near ? `<small>${near}</small>` : ''}`
+      : c && c.suburb ? `${esc(c.suburb)}${uclDown ? '' : '<small>no town within 50 km</small>'}` : uclDown ? '–' : 'None within 50 km';
     const pk = $('#d-park'); if (pk) pk.textContent = c && c.protectedArea ? [c.protectedArea.name, c.protectedArea.type].filter(Boolean).join(' · ') : failedSrc(c, /^CAPAD/) ? '—' : 'None';
     const lga = $('#f-lga'); if (lga && !f.lga && c && c.lga) lga.textContent = c.lga;
     reScroll();
@@ -5022,10 +5091,11 @@ AUF.util = (function () {
   function hotHtml(h) {
     if (!h) return '<div class="err">No data.</div>';
     const lv = h.live || {};
-    const liveLine = lv.count ? `<div class="hotnote"><strong>Himawari</strong> (geostationary, every 10 min): ${lv.pixels || lv.count} hot pixel${(lv.pixels || lv.count) === 1 ? '' : 's'} in the last ${lv.hours || 3} h, latest ${esc(rel(lv.latest))}.</div>` : '';
+    const liveLine = lv.count ? `<div class="hotnote">Himawari weather satellite: ${lv.pixels || lv.count} hot spot${(lv.pixels || lv.count) === 1 ? '' : 's'} in the last ${lv.hours || 3} h, latest ${esc(rel(lv.latest))}.</div>` : '';
     const sats = h.bySat ? Object.entries(h.bySat).map(([k, v]) => `${esc(k)} ${v}`).join(' · ') : '';
-    return `<div class="hotstats"><div><b>${h.count24 ?? '—'}</b><span>Last 24 h</span></div><div><b>${h.count72 ?? 0}</b><span>Last 72 h</span></div><div><b style="font-size:20px;line-height:28px">${h.latest ? esc(rel(h.latest)) : '—'}</b><span>Latest</span></div></div>
-      ${h.count72 ? `<div class="hotnote">${h.maxFrp != null ? `Peak fire radiative power ${Math.round(h.maxFrp)} MW. ` : ''}${sats}</div>` : `<div class="hotnote">No polar-orbiting satellite detections within ${h.km || 10} km in the last ${h.hours || 72} h.</div>`}${liveLine}`;
+    const n72 = h.count72 || 0, n24 = h.count24 || 0;
+    return `<div class="hotline">${n72 ? `${n24.toLocaleString('en-AU')} in the last 24 hours, ${n72.toLocaleString('en-AU')} in the last 3 days. Latest ${esc(rel(h.latest))}.` : 'None in the last 3 days.'}</div>
+      ${n72 && (h.maxFrp != null || sats) ? `<div class="hotnote">${h.maxFrp != null ? `Peak intensity ${Math.round(h.maxFrp)} MW. ` : ''}${sats ? 'Satellites: ' + sats : ''}</div>` : ''}${liveLine}`;
   }
   function drawNear(h, uid) {
     L_near.clearLayers(); nearUid = uid;
@@ -5050,15 +5120,15 @@ AUF.util = (function () {
       const T = (S.tfb && S.tfb[st]) || {}, tfbKnown = T.today != null;
       const norm = (s) => String(s || '').toLowerCase().split(' (')[0].replace(/fire district/g, '').replace(/[^a-z0-9]/g, '');
       const tfbSet = new Set((T.districts || []).map(norm)), perCouncil = st === 'WA' || st === 'QLD';
-      const banLink = (txt) => T.url ? `<a href="${esc(T.url)}" target="_blank" rel="noopener">${txt} ↗</a>` : txt;
+      const banLink = (txt) => T.url ? `<a href="${esc(T.url)}" target="_blank" rel="noopener">${txt}${ICON.ext}</a>` : txt;
       const tfbCell = (name) => {
         if (!tfbKnown || (st === 'QLD' && !T.today)) return '<td class="tfb">—</td>';
         if (perCouncil) return T.today ? `<td class="tfb on">${banLink(st === 'QLD' ? 'Local bans' : 'Council bans')}</td>` : '<td class="tfb">No</td>';
         const on = st === 'ACT' ? T.today === true : tfbSet.has(norm(name));
         return `<td class="tfb${on ? ' on' : ''}">${on ? 'Yes' : 'No'}</td>`;
       };
-      const cell =(p) => { if (!p || p.noData || !p.rating) return '<td><div class="fdrcell" style="background:transparent;color:var(--ink-3);border-style:dashed">—</div></td>'; const c = M.danger.ratingColor(p.rating); return `<td><div class="fdrcell" style="background:${c};${p.rating === 'Catastrophic' ? 'color:#fff' : ''}">${esc(p.rating === 'No Rating' ? 'No rating' : p.rating)}${p.fbi != null ? `<small>FBI ${esc(p.fbi)}</small>` : ''}</div></td>`; };
-      el.innerHTML = `<table class="fdrtable"><thead><tr><th>District</th>${[0, 1, 2, 3].map(i => `<th>${dates[i] ? esc(dayLabel(dates[i], st)) : ['Today', 'Tomorrow', 'Day 3', 'Day 4'][i]}</th>`).join('')}<th>TFB today</th></tr></thead><tbody>${Array.from(rows.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([name, ps]) => `<tr><td>${esc(name)}</td>${[0, 1, 2, 3].map(i => cell(ps[i])).join('')}${tfbCell(name)}</tr>`).join('')}</tbody></table>`;
+      const cell =(p) => { if (!p || p.noData || !p.rating) return '<td><div class="fdrcell" style="background:transparent;color:var(--ink-3)">–</div></td>'; const c = M.danger.ratingColor(p.rating); return `<td><div class="fdrcell" style="background:${c};${p.rating === 'Catastrophic' ? 'color:#fff' : ''}">${esc(p.rating === 'No Rating' ? 'No rating' : p.rating)}${p.fbi != null ? `<small>FBI ${esc(p.fbi)}</small>` : ''}</div></td>`; };
+      el.innerHTML = `<table class="fdrtable"><thead><tr><th>District</th>${[0, 1, 2, 3].map(i => `<th>${dates[i] ? esc(dayLabel(dates[i], st)) : ['Today', 'Tomorrow', 'Day 3', 'Day 4'][i]}</th>`).join('')}<th>Fire ban today</th></tr></thead><tbody>${Array.from(rows.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([name, ps]) => `<tr><td>${esc(name)}</td>${[0, 1, 2, 3].map(i => cell(ps[i])).join('')}${tfbCell(name)}</tr>`).join('')}</tbody></table>`;
       el.style.padding = '8px 12px';
       reScroll();
     } catch (e) { console.warn('[fdr table]', e); degradedOnce('danger_table', e); el.innerHTML = '<div class="err">Fire danger ratings unavailable right now.</div>'; }
@@ -5072,9 +5142,9 @@ AUF.util = (function () {
   }
   function renderSources() {
     const body = $('#srcbody'); if (!body) return;
-    const row = (dot, name, cnt, at, extra, link) => `<tr><td><span class="dotok ${dot}"></span>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(name)}</a>` : esc(name)}</td><td class="num">${cnt == null ? '—' : cnt}</td><td>${at ? esc(rel(new Date(at).toISOString())) : '—'}</td><td>${extra || ''}</td></tr>`;
+    const row = (dot, name, cnt, at, extra, link) => `<tr><td>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(name)}</a>` : esc(name)}</td><td>${dot === 'err' ? '<span style="color:var(--em-ink)">Unavailable</span>' : at ? esc(rel(new Date(at).toISOString())) : dot === 'loading' ? 'Loading…' : '–'}</td><td>${extra || ''}</td></tr>`;
     let h = AUF.adapters.map(a => { const s = S.adStatus[a.id] || {}; return row(s.state === 'err' ? 'err' : s.state === 'ok' ? '' : 'loading', a.label + ' (' + a.state + ')', s.count, s.at, s.state === 'err' ? `<span style="color:var(--em-ink)">${esc(s.error)}</span>` : (s.note ? `<span style="color:color-mix(in srgb, var(--bc) 55%, var(--ink))">${esc(s.note)}</span> ` : '') + esc(a.attribution), a.homepage); }).join('');
-    h += row('', 'NT Fire and Rescue (NT)', null, null, 'No reusable feed. NT is covered by satellite hotspots and NAFI.', 'https://www.pfes.nt.gov.au/incidentmap');
+    h += row('', 'NT Fire and Rescue (NT)', null, null, 'Not shown: no public incident feed.', 'https://www.pfes.nt.gov.au/incidentmap');
     if (M.perimeters) h += row(S.extentErr ? 'err' : S.extents ? '' : 'loading', 'National fire perimeters (Geoscience Australia)', S.extents ? S.extents.features.length : null, S.extentsAt, esc(S.extentErr || M.perimeters.attribution || ''));
     if (M.hotspots) h += row(S.hotspotErr ? 'err' : S.hotspots ? '' : 'loading', 'Satellite hotspots (DEA Hotspots)', S.hotspots ? S.hotspots.features.length : null, S.hotspotsAt, esc(S.hotspotErr || M.hotspots.attribution || ''));
     [['danger', 'Fire danger ratings & total fire bans'], ['weather', 'Weather & air quality'], ['wxmap', 'Map overlays: rain radar, smoke & wind'], ['context', 'Location, vegetation & land tenure']].forEach(([k, n]) => { if (M[k]) h += row('', n, null, null, esc(M[k].attribution || '')); });
@@ -5091,7 +5161,7 @@ AUF.util = (function () {
 
   // ---------- boot ----------
   // Collapse the menu and park focus on the burger first, so closing the dialog returns focus to a visible control.
-  $('#about').onclick = openSources; $('#foot-sources-btn').onclick = openSources; $('#menu-sources').onclick = () => { closeMenu(); $('#burger').focus(); openSources(); };
+  $('#about').onclick = openSources; $('#menu-sources').onclick = () => { closeMenu(); $('#burger').focus(); openSources(); };
   $('#srcclose').onclick = () => { const d = $('#sources'); if (d.close) d.close(); else d.removeAttribute('open'); };
   $('#burger').onclick = () => {
     const m = $('#menu'); m.hidden = !m.hidden; $('#burger').setAttribute('aria-expanded', String(!m.hidden));
