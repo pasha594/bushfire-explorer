@@ -48,6 +48,20 @@ export function when(iso, st) {
 const agencyStatus = (e) => { const t = String(e.statusLabel || '').trim(); if (!t) return null; return t === t.toUpperCase() ? t.charAt(0) + t.slice(1).toLowerCase() : t; };
 const kmTxt = (km) => km < 1 ? 'under 1 km' : (km < 10 ? km.toFixed(1) : Math.round(km)) + ' km';
 const hasFireWord = (s) => /\bfire\b|bushfire|grassfire/i.test(s);
+const FIRE_WORD = { bushfire: 'bushfire', grassfire: 'grass fire' };
+// The place people search for a fire by. Agencies name a fire after its road and locality ("Wedderburn Rd, St Helens
+// Park"), but searchers use the better-known town or council area ("campbelltown bushfire"), so titles name the NSW
+// council area. A few council names aren't places anyone searches ("Federation", "Bland"); those fires, and Queensland
+// fires (whose feed has no council), fall back to the nearest ABS town.
+const NOT_A_PLACE = new Set(['Federation', 'Bland', 'Mid-Western', 'Murray River', 'Lachlan', 'Murrumbidgee', 'Bogan', 'Greater Hume', 'Edward River', 'Hilltops', 'Upper Lachlan', 'Unincorporated']);
+export function searchArea(e, name) {
+  const lga = String(e.lga || '').replace(/\s+(Regional|Shire|City|Council)$/i, '').trim();
+  const inName = (p) => new RegExp(`\\b${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(name);
+  if (lga && !NOT_A_PLACE.has(lga) && !inName(lga)) return { name: lga, kind: 'lga' };
+  const town = e.town && e.town.name ? e.town.name.split(' - ')[0] : ''; // ABS cross-border towns: "Albury - Wodonga"
+  if (town && !inName(town)) return { name: town, kind: 'town' };
+  return null;
+}
 
 export function buildFirePages(log, h) {
   const { esc, page, head, ORIGIN, WEBSITE, webPage, MAP_PLACEHOLDER, NOSCRIPT, EMERGENCY, SITE, shareFor } = h;
@@ -72,11 +86,14 @@ export function buildFirePages(log, h) {
     const st = e.state, f = feedOf(st), name = display(e), stName = STATE_NAME[st], isStale = !e.ended && stale(st);
     const agency = f.label || 'the state fire agency', agencyLink = f.home ? `<a href="${esc(f.home)}" rel="noopener">${esc(agency)}</a>` : esc(agency);
     const town = e.town && e.town.name ? e.town : null;
-    const near = town ? ` near ${town.name}` : '';
-    const title = `${name}${hasFireWord(name) ? '' : ' fire'}${near}, ${st}: map, size and status`;
-    const description = `Map, size, warning level and official updates for the ${name}${hasFireWord(name) ? '' : ' fire'}${near}, ${st}. Unofficial.`;
+    const area = searchArea(e, name), fireWord = hasFireWord(name) ? '' : ' ' + (FIRE_WORD[e.kind] || 'fire');
+    // "Wedderburn Rd, St Helens Park bushfire, Campbelltown NSW: map and status"; the suffix goes when the title runs long.
+    const base = !area ? `${name}${fireWord}, ${st}` : area.kind === 'town' ? `${name}${fireWord} near ${area.name}, ${st}` : `${name}${fireWord}, ${area.name} ${st}`;
+    const title = base.length <= 56 ? `${base}: map and status` : base;
+    const description = `Map, size, warning level and official updates for the ${name}${fireWord}${area ? (area.kind === 'town' ? ` near ${area.name}` : ` in the ${area.name} area`) : ''}, ${stName}. Unofficial.`;
     const kind = KIND_TXT[e.kind] || 'fire', status = agencyStatus(e), size = e.sizeHa > 0 ? fmtHa(e.sizeHa) + ' ha' : null;
-    const where = town ? (town.km < 1 ? ` It is at ${esc(town.name)}.` : ` It is about ${kmTxt(town.km)} ${town.dir} of ${esc(town.name)}.`) : '';
+    const council = area && area.kind === 'lga' ? `in the ${esc(area.name)} council area` : '';
+    const where = town ? (town.km < 1 ? ` It is at ${esc(town.name)}${council ? ', ' + council : ''}.` : ` It is ${council ? council + ', ' : ''}about ${kmTxt(town.km)} ${town.dir} of ${esc(town.name)}.`) : council ? ` It is ${council}.` : '';
 
     let answer;
     if (e.ended) answer = `No longer listed as active by ${agencyLink} since ${esc(when(e.ended, st))}.${where}`;
@@ -119,7 +136,7 @@ ${NOSCRIPT}
 ${warning}
 <p>Official information: ${agencyLink}${e.url ? ` · <a href="${esc(e.url)}" rel="noopener">Major fire update</a>` : ''}.</p>
 ${others.length ? `<h2>Other fires in ${esc(stName)}</h2><ul class="shell-links">${others.map(o => `<li><a href="${o.path}">${esc(display(o))}</a></li>`).join('')}</ul>` : ''}
-<p><a href="/${st.toLowerCase()}/">${esc(stName)} fire map</a> · <a href="/">Australia bushfire map</a> · <a href="/fires-near-me/">Fires near me</a></p>
+<p><a href="/${st.toLowerCase()}/">${st} fire map</a> · <a href="/">Australia bushfire map</a> · <a href="/warnings/">Bushfire warnings</a> · <a href="/fires-near-me/">Fires near me</a></p>
 <p class="shell-note">Last changed ${esc(when(e.changedAt || e.firstSeen, st))}. Last received from ${esc(agency)}: <!--v-->${esc(when(f.okAt, st) || 'not yet')}<!--/v-->. ${esc(f.attribution || '')}${f.dataset ? ` (<a href="${esc(f.dataset)}" rel="noopener">dataset</a>)` : ''}. ${esc(SITE)} is not affiliated with ${esc(agency)}.</p>
 ${EMERGENCY}
 </section>

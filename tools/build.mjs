@@ -53,22 +53,24 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 // of these strings lives in app.js (pageMeta); keep the two in step.
 const STATES = [
   { id: 'NSW', name: 'New South Wales', agency: 'NSW Rural Fire Service', official: 'https://www.rfs.nsw.gov.au/fire-information/fires-near-me', officialName: 'NSW RFS Fires Near Me',
-    title: 'NSW fire map: live New South Wales bushfires today' },
+    title: 'NSW fire map: live RFS bushfires in New South Wales today' },
   { id: 'VIC', name: 'Victoria', agency: 'VicEmergency (CFA, DEECA and FRV)', official: 'https://emergency.vic.gov.au/respond/', officialName: 'VicEmergency',
-    title: 'VIC fire map: live Victoria bushfires and warnings today' },
+    title: 'VIC fire map: live CFA and VicEmergency bushfires today' },
   { id: 'QLD', name: 'Queensland', agency: 'Queensland Fire Department', official: 'https://www.fire.qld.gov.au/Current-Incidents', officialName: 'Queensland Fire Department current incidents',
     title: 'QLD fire map: live Queensland bushfires and warnings today',
-    description: 'Live Queensland bushfire map: incidents and warnings from Queensland Fire Department, fire danger ratings and local fire bans.' },
-  { id: 'SA', name: 'South Australia', agency: 'SA Country Fire Service and MFS', official: 'https://www.cfs.sa.gov.au/warnings-restrictions/warnings/incidents-warnings/', officialName: 'SA CFS incidents and warnings',
-    title: 'SA fire map: live South Australia bushfires today' },
+    description: 'Live Queensland bushfire map: incidents and warnings from Queensland Fire Department, fire danger ratings and local fire bans. Unofficial.' },
+  { id: 'SA', name: 'South Australia', agency: 'SA Country Fire Service (CFS) and MFS', official: 'https://www.cfs.sa.gov.au/warnings-restrictions/warnings/incidents-warnings/', officialName: 'SA CFS incidents and warnings',
+    title: 'SA fire map: live CFS bushfires in South Australia today' },
   { id: 'WA', name: 'Western Australia', agency: 'Emergency WA (DFES) and DBCA', official: 'https://emergency.wa.gov.au/', officialName: 'Emergency WA',
-    title: 'WA fire map: live Western Australia bushfires today' },
+    title: 'WA fire map: live DFES bushfires, Perth and Western Australia',
+    description: 'Live WA bushfire map for Perth and Western Australia: Emergency WA (DFES) incidents and warnings, fire danger ratings and total fire bans. Unofficial.',
+    lede: 'Track active bushfires in Perth and across Western Australia on a live WA fire map. It shows the incidents and warnings DFES publishes on Emergency WA, its official incident map, with fire danger ratings by district and satellite hotspots.' },
   { id: 'TAS', name: 'Tasmania', agency: 'Tasmania Fire Service', official: 'https://alert.tas.gov.au/', officialName: 'TasALERT',
-    title: 'TAS fire map: live Tasmania bushfires and warnings today',
-    description: 'Live Tasmania bushfire map: incidents and warnings from Tasmania Fire Service, fire danger ratings and satellite hotspots.' },
+    title: 'TAS fire map: live Tasmania bushfires and fire alerts today',
+    description: 'Live Tasmania bushfire map: incidents and warnings from Tasmania Fire Service, fire danger ratings and satellite hotspots. Unofficial.' },
   { id: 'NT', name: 'Northern Territory', agency: null, official: 'https://www.pfes.nt.gov.au/incidentmap', officialName: 'PFES Fire Incident Map',
     title: 'NT fire map: live Northern Territory bushfires today',
-    description: 'Live Northern Territory fire map: satellite hotspots, fire scars and links to the official NT incident map.' },
+    description: 'Live Northern Territory fire map: satellite hotspots, fire scars and links to the official NT incident map. Unofficial.' },
   { id: 'ACT', name: 'Australian Capital Territory', agency: 'ACT Emergency Services Agency', official: 'https://esa.act.gov.au/', officialName: 'ACT Emergency Services Agency',
     title: 'ACT fire map: live Canberra and ACT bushfires today' },
 ];
@@ -81,12 +83,18 @@ const HOME = {
 };
 const stateMeta = (st) => ({
   path: slug(st), title: st.title,
-  description: st.description || `Live ${st.name} bushfire map: incidents and warnings from ${st.agency}, fire danger ratings and total fire bans.`,
+  description: st.description || `Live ${st.name} bushfire map: incidents and warnings from ${st.agency}, fire danger ratings and total fire bans. Unofficial.`,
 });
 const NEAR = {
   path: '/fires-near-me/',
   title: 'Fires near me: live bushfire map of Australia - Bushfire Map',
   description: 'Find bushfires near your location, or choose a state or town.',
+};
+// The app's own copy of these strings is WARN_META in app.js.
+const WARN = {
+  path: '/warnings/',
+  title: 'Bushfire warnings and alerts in Australia today - Bushfire Map',
+  description: 'Current bushfire warnings across Australia: Emergency Warning, Watch and Act and Advice from every state fire agency, and what each level means. Unofficial.',
 };
 
 const ldScript = (obj) => `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`;
@@ -226,7 +234,7 @@ function homeSummary() {
   const bans = ['NSW', 'ACT'].map(st => { const d = LOG.facts.danger && LOG.facts.danger[st]; if (!fresh(d)) return null; const b = d.districts.filter(r => r.today.ban).map(r => r.name); return `${st === 'ACT' ? 'ACT' : 'NSW'}: ${b.length ? 'Total Fire Ban in ' + esc(b.join(', ')) : 'no Total Fire Ban'}`; }).filter(Boolean);
   return `<h2>Bushfires in Australia today</h2>
 <p>As at <!--v-->${esc(when(LOG.builtAt, 'NSW'))}<!--/v-->, ${parts.join('; and ')}. Planned burns are not included. Fires in the other states and territories are on the live map and their state pages.</p>
-${warned.length ? `<h3>Fires with a warning</h3><ul class="shell-links shell-fires">${warned.map(e => `<li><a href="${e.path}">${esc(e.name)}</a> <span>${esc(STATE_NAME[e.state])} · ${esc(e.alert)}</span></li>`).join('')}</ul>` : ''}
+${warned.length ? `<h3>Fires with a warning</h3><ul class="shell-links shell-fires">${warned.map(e => `<li><a href="${e.path}">${esc(e.name)}</a> <span>${esc(STATE_NAME[e.state])} · ${esc(e.alert)}</span></li>`).join('')}</ul><p><a href="/warnings/">All bushfire warnings, and what each level means</a></p>` : ''}
 ${hot}
 ${bans.length ? `<p>Total Fire Bans today: ${bans.join('; ')}. Other states: see their pages or agencies.</p>` : ''}`;
 }
@@ -255,17 +263,17 @@ ${EMERGENCY}`)}
 function stateMain(st) {
   const lede = st.id === 'NT'
     ? 'Track fires in the Northern Territory with satellite hotspots from Geoscience Australia and NAFI burnt-area mapping. NT Fire and Rescue doesn\'t publish a reusable incident feed, so official NT incidents and warnings are linked below.'
-    : `Track active ${st.name} bushfires on a live ${st.id} fire map. See fires in ${theName(st)} today (location, size and status) with official warnings from ${st.agency}, fire danger ratings by district and satellite hotspots.`;
+    : st.lede || `Track active ${st.name} bushfires on a live ${st.id} fire map. See fires in ${theName(st)} today (location, size and status) with official warnings from ${st.agency}, fire danger ratings by district and satellite hotspots.`;
   const officialLink = `<a href="${st.official}" rel="noopener">${esc(st.officialName)}</a>`;
   return `<div class="shell" data-shell="state">
 <a class="back" href="/#/states">← All states</a>
-<header class="statehead"><h1>${esc(st.name)} fire map</h1><hr><p class="lede">${esc(lede)}</p>${changedLine(st.id, st.id)}</header>
+<header class="statehead"><h1>${esc(st.name)} fire map</h1><hr><p class="lede">${esc(lede)}</p>${changedLine(st.id, st.id)}<a class="nearbtn" href="/fires-near-me/" data-near-gps>Show fires near me</a></header>
 ${MAP_PLACEHOLDER}
 ${NOSCRIPT}
 <section class="section shell-text">
+${FIRES && FIRES.stateList[st.id] ? FIRES.stateList[st.id] : ''}
 <p>${st.agency ? `Incidents and warnings on this page come from ${esc(st.agency)}. ` : ''}Fire danger ratings come from the Australian Fire Danger Rating System, and satellite hotspots from Geoscience Australia's DEA Hotspots. Your browser fetches each feed directly and refreshes it every few minutes.</p>
 <p>Official information: ${officialLink}.</p>
-${FIRES && FIRES.stateList[st.id] ? FIRES.stateList[st.id] : ''}
 ${hotspotLine(st)}
 ${dangerBlock(st)}
 </section>
@@ -279,19 +287,64 @@ ${EMERGENCY}`)}
 </div>`;
 }
 
-// Crawlers don't share a location, so this fallback is what gets indexed: what the page does, and the state maps.
+// The NSW and Queensland fires with a warning, as baked at build time (the app shows every state's, live).
+function warnedList(limit) {
+  if (!FIRES) return '';
+  const w = FIRES.warned.slice(0, limit);
+  return w.length ? `<ul class="shell-links shell-fires">${w.map(e => `<li><a href="${e.path}">${esc(e.name)}</a> <span>${esc(STATE_NAME[e.state])} · ${esc(e.alert)}</span></li>`).join('')}</ul>` : '';
+}
+const warnedAsAt = () => FIRES ? `As at <!--v-->${esc(when(LOG.builtAt, 'NSW'))}<!--/v-->` : 'Right now';
+
+// Crawlers don't share a location, so this fallback is what gets indexed: what the page does, the fires with a warning
+// now, and (kept by the app) how it works, the official apps and the state maps.
 function nearMain() {
+  const warned = warnedList(15);
   return `<div class="shell" data-shell="near">
 <a class="back" href="/">← All fires</a>
 <header class="statehead"><h1>Fires near me</h1><hr><p class="lede">Find bushfires near your location, or search for a town. The page lists fires reported by every state fire agency within 50 km, nearest first.</p></header>
 ${NOSCRIPT}
 <section class="section shell-text">
+<p class="shell-actions"><a class="nearbtn" href="/fires-near-me/" data-near-gps>Use my location</a></p>
+${warned ? `<h2>Fires with a warning</h2><p>${warnedAsAt()}, these New South Wales and Queensland fires have a warning in place. The live list covers every state.</p>${warned}` : ''}
+</section>
+${keepBlock(NEAR.path, `<h2>How fires near me works</h2>
 <p>Use your location or search for a town to see the nearest listed fire, with its distance and direction, each agency's status and any warning in place. It covers incidents from the NSW Rural Fire Service, VicEmergency, the Queensland Fire Department, the SA Country Fire Service, Emergency WA, the Tasmania Fire Service and the ACT Emergency Services Agency, plus satellite hotspots from Geoscience Australia.</p>
 <p>Your location is used only in your browser to measure distances. It isn't saved or sent to this site. Distances are to each incident's reported location, not the fire's edge.</p>
+<h2>Official warnings near you</h2>
+<p>Each state and territory issues its own warnings. In New South Wales, the RFS app that was called Fires Near Me is now Hazards Near Me NSW. Check your agency before you act:</p>
+${officialList}
 <h2>Fire maps by state and territory</h2>
 ${stateLinks(null)}
-${EMERGENCY}
+${EMERGENCY}`)}
+</div>`;
+}
+
+// /warnings/: the warning levels explained (kept by the app under its live list of every state's warnings).
+function warningsMain() {
+  const warned = warnedList(40);
+  return `<div class="shell" data-shell="warnings">
+<a class="back" href="/">← All fires</a>
+<header class="statehead"><h1>Bushfire warnings</h1><hr><p class="lede">Every bushfire warning current across Australia, from each state and territory fire agency, and what each warning level means.</p></header>
+${NOSCRIPT}
+<section class="section shell-text">
+<h2>Current warnings</h2>
+<p>${warned ? `${warnedAsAt()}, these New South Wales and Queensland fires have a warning in place. The live list covers every state.` : `${warnedAsAt()}, no New South Wales or Queensland fire has a warning in place. The live list covers every state.`}</p>
+${warned}
 </section>
+${keepBlock(WARN.path, `<h2>What the warning levels mean</h2>
+<p>Fire agencies across Australia use the three levels of the Australian Warning System, each with its own colour.</p>
+<dl class="shell-facts">
+<dt>Advice (yellow)</dt><dd>A fire has started, but there is no immediate danger. Stay up to date in case things change.</dd>
+<dt>Watch and Act (orange)</dt><dd>The threat is rising and conditions are changing. Start taking action now to protect yourself and your family.</dd>
+<dt>Emergency Warning (red)</dt><dd>The highest level. You may be in danger and need to act immediately: any delay puts your life at risk.</dd>
+</dl>
+<p>Each warning also says what to do, such as Prepare to leave or Avoid the area. Western Australia words the levels slightly differently and no longer issues an All Clear: it issues an Advice that the threat is reduced instead.</p>
+<p>A warning on this site is copied from the agency's feed and can arrive late or be missing. Follow the agency's own warning, and your emergency broadcaster.</p>
+<h2>Official warnings by state</h2>
+${officialList}
+<h2>Fire maps by state and territory</h2>
+${stateLinks(null)}
+${EMERGENCY}`)}
 </div>`;
 }
 
@@ -342,6 +395,7 @@ for (const st of STATES) {
   const meta = stateMeta(st);
   write(slug(st).slice(1) + 'index.html', page(head(meta, { '@context': 'https://schema.org', '@graph': [dated(Object.assign(webPage(meta), { breadcrumb: crumb(`${st.name} fire map`, slug(st)) }), st.id)] }, null, stateShare(st)), stateMain(st)));
 }
+write('warnings/index.html', page(head(WARN, { '@context': 'https://schema.org', '@graph': [Object.assign(webPage(WARN), { breadcrumb: crumb('Bushfire warnings', WARN.path) })] }), warningsMain()));
 write('fires-near-me/index.html', page(head(NEAR, { '@context': 'https://schema.org', '@graph': [Object.assign(webPage(NEAR), { breadcrumb: crumb('Fires near me', NEAR.path) })] }), nearMain()));
 for (const p of INFO) write(p.path.slice(1) + 'index.html', page(head(p, { '@context': 'https://schema.org', '@graph': [Object.assign(webPage(p), { breadcrumb: crumb(p.h1, p.path) })] }), infoMain(p)));
 // Fire pages, the published log (the next snapshot's starting point) and the app's id -> path map.
@@ -358,9 +412,9 @@ write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>${ORIGIN}/</loc>${lastmod('HOME')}</url>
 ${STATES.map(st => `  <url><loc>${ORIGIN}${slug(st)}</loc>${lastmod(st.id)}</url>`).join('\n')}
-${[NEAR.path, ...INFO.map(p => p.path)].map(p => `  <url><loc>${ORIGIN}${p}</loc></url>`).join('\n')}
+${[NEAR.path, WARN.path, ...INFO.map(p => p.path)].map(p => `  <url><loc>${ORIGIN}${p}</loc></url>`).join('\n')}
 ${FIRES ? FIRES.sitemap.map(s => `  <url><loc>${ORIGIN}${s.path}</loc><lastmod>${s.lastmod}</lastmod></url>`).join('\n') : ''}
 </urlset>
 `.replace(/\n\n<\/urlset>/, '\n</urlset>'));
 const nFire = FIRES ? Object.keys(FIRES.index).length : 0;
-console.log(`Built dist/: index.html, fires-near-me, ${STATES.length} state pages, ${INFO.length} disclaimer page, ${nFire} fire pages (${FIRES ? FIRES.sitemap.length : 0} in the sitemap), ${SHARES.length} share images and sitemap.xml (assets v=${ASSET_V}).`);
+console.log(`Built dist/: index.html, fires-near-me, warnings, ${STATES.length} state pages, ${INFO.length} disclaimer page, ${nFire} fire pages (${FIRES ? FIRES.sitemap.length : 0} in the sitemap), ${SHARES.length} share images and sitemap.xml (assets v=${ASSET_V}).`);

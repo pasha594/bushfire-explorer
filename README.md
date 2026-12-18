@@ -11,7 +11,8 @@ The app is static files on GitHub Pages, with no server or API keys. Each visito
 | URL | Page |
 | --- | --- |
 | `/` | National map |
-| `/fires-near-me/` | Fires near a location or town |
+| `/fires-near-me/` | Fires near a location or town; before a place is chosen, the current warnings and the official warning sources by state |
+| `/warnings/` | Every current bushfire warning in Australia, and what each warning level means |
 | `/nsw/`, `/vic/`, `/qld/`, `/sa/`, `/wa/`, `/tas/`, `/nt/`, `/act/` | State and territory maps, with hand-written state facts (`tools/state-text.mjs`) |
 | `/disclaimer/` | Disclaimer, with the official sources and information lines by state |
 | `/nsw/fire/{name}-{id}/`, `/qld/fire/{name}-{id}/` | A NSW or Queensland fire's own page, e.g. `/nsw/fire/beecroft-weapons-range-beecroft-peninsula-685889/` |
@@ -27,6 +28,7 @@ Fire pages follow the SEO audit's P3 lifecycle (items A2 and P3, decision 12 opt
 - **Indexed:** a fire's page is indexed once the fire shows it matters, so it is usually known to search engines before the fire escalates: 100 ha or more, or listed for 24 hours and still not under control (major fires always). An Advice warning alone doesn't count, since the RFS puts one on about two in three NSW fires, most under a hectare and gone within the hour; Google declined to index those pages when they were in the sitemap (4–14 December 2026). Indexed fires go in the sitemap with the time their facts last changed and get their own share image. Other fire pages carry `noindex, follow`.
 - **Major:** Watch and Act or Emergency Warning, or 1,000 ha within 50 km of a town of 200 or more people (ABS). Major fires are named on the home page and their pages are kept for good.
 - **Ended:** a fire the agency stops listing (two fetches in a row, at least 30 minutes) keeps a summary page: first and last listed, highest warning and largest size. Ended fires that were never major are removed after 30 days, and their address then returns 404; `404.html` sends visitors to the live map's view of that fire.
+- **Titles:** a fire's title names the place people search for it by: its NSW council area ("Wedderburn Rd, St Helens Park bushfire, Campbelltown NSW"), or the nearest ABS town when the council name isn't a place people search or the feed has none (Queensland).
 - **Renamed:** an indexed fire keeps its address, and only its title and heading follow the agency's new name. A fire renamed before it is indexed moves to a new address, and the old one keeps a redirect stub.
 - **Stale feed:** if a feed hasn't been received for an hour, its fire pages say the data is unavailable and point to the agency.
 

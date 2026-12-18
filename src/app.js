@@ -3905,6 +3905,7 @@ AUF.util = (function () {
   const STATE_PATH = /^\/(nsw|vic|qld|sa|wa|tas|nt|act)\/?$/i;
   const pathState = (path) => { const m = STATE_PATH.exec(path || ''); return m ? m[1].toUpperCase() : null; };
   const NEAR_PATH = /^\/fires-near-me\/?$/;
+  const WARN_PATH = /^\/warnings\/?$/;
   const FIRE_PATH = /^\/(nsw|vic|qld|sa|wa|tas|nt|act)\/fire\/([a-z0-9-]+)\/?$/i;
   // A fire page's uid: the page itself says (data-fire-uid), else /data/pages.json, else the id at the end of the path
   // (Queensland incident numbers look like qf7-26-158562, NSW ones are digits). tools/fire-pages.mjs and 404.html agree.
@@ -3930,6 +3931,7 @@ AUF.util = (function () {
     const ps = pathState(location.pathname);
     if (ps) return { view: 'state', st: ps };
     if (NEAR_PATH.test(location.pathname)) return { view: 'near' };
+    if (WARN_PATH.test(location.pathname)) return { view: 'warnings' };
     if ((m = h.match(/^\/(top|states)$/))) return { view: 'home', anchor: m[1] === 'top' ? 'top-fires' : 'states' };
     return { view: 'home' };
   }
@@ -3948,7 +3950,7 @@ AUF.util = (function () {
     if (!href || href.charAt(0) !== '/' || href.charAt(1) === '/' || a.target === '_blank' || a.hasAttribute('download')) return null;
     let u; try { u = new URL(href, location.href); } catch (e) { return null; }
     if (u.origin !== location.origin || u.search) return null;
-    return u.pathname === '/' || pathState(u.pathname) || NEAR_PATH.test(u.pathname) || FIRE_PATH.test(u.pathname) ? u : null;
+    return u.pathname === '/' || pathState(u.pathname) || NEAR_PATH.test(u.pathname) || WARN_PATH.test(u.pathname) || FIRE_PATH.test(u.pathname) ? u : null;
   }
   // Each history entry gets a key in history.state, so Back/Forward (not a fresh click) restores that entry's list
   // page and scroll position. Scroll restoration is manual so the browser's own restore doesn't fight the re-render.
@@ -4086,19 +4088,21 @@ AUF.util = (function () {
   const cleanQuery = (q) => q.toLowerCase().replace(/\S+@\S+/g, '[email]').replace(/\d/g, '#').replace(/\s+/g, ' ').slice(0, 40);
   // Title, description and canonical URL for the page the route belongs to. tools/build.mjs writes the same strings
   // into the static pages; keep the two in step.
-  const STATE_TITLE = { NSW: 'NSW fire map: live New South Wales bushfires today', VIC: 'VIC fire map: live Victoria bushfires and warnings today',
-    QLD: 'QLD fire map: live Queensland bushfires and warnings today', SA: 'SA fire map: live South Australia bushfires today', WA: 'WA fire map: live Western Australia bushfires today',
-    TAS: 'TAS fire map: live Tasmania bushfires and warnings today', NT: 'NT fire map: live Northern Territory bushfires today', ACT: 'ACT fire map: live Canberra and ACT bushfires today' };
-  const STATE_DESC = { QLD: 'Live Queensland bushfire map: incidents and warnings from Queensland Fire Department, fire danger ratings and local fire bans.',
-    TAS: 'Live Tasmania bushfire map: incidents and warnings from Tasmania Fire Service, fire danger ratings and satellite hotspots.',
-    NT: 'Live Northern Territory fire map: satellite hotspots, fire scars and links to the official NT incident map.' };
+  const STATE_TITLE = { NSW: 'NSW fire map: live RFS bushfires in New South Wales today', VIC: 'VIC fire map: live CFA and VicEmergency bushfires today',
+    QLD: 'QLD fire map: live Queensland bushfires and warnings today', SA: 'SA fire map: live CFS bushfires in South Australia today', WA: 'WA fire map: live DFES bushfires, Perth and Western Australia',
+    TAS: 'TAS fire map: live Tasmania bushfires and fire alerts today', NT: 'NT fire map: live Northern Territory bushfires today', ACT: 'ACT fire map: live Canberra and ACT bushfires today' };
+  const STATE_DESC = { QLD: 'Live Queensland bushfire map: incidents and warnings from Queensland Fire Department, fire danger ratings and local fire bans. Unofficial.',
+    WA: 'Live WA bushfire map for Perth and Western Australia: Emergency WA (DFES) incidents and warnings, fire danger ratings and total fire bans. Unofficial.',
+    TAS: 'Live Tasmania bushfire map: incidents and warnings from Tasmania Fire Service, fire danger ratings and satellite hotspots. Unofficial.',
+    NT: 'Live Northern Territory fire map: satellite hotspots, fire scars and links to the official NT incident map. Unofficial.' };
+  const STATE_LEDE = { WA: 'Track active bushfires in Perth and across Western Australia on a live WA fire map. It shows the incidents and warnings DFES publishes on Emergency WA, its official incident map, with fire danger ratings by district and satellite hotspots.' };
   function pageMeta(st) {
     if (!st) return { path: '/', title: 'Bushfire Map: live fires and warnings across Australia today', description: 'Live map of Australian bushfires from every state fire agency, with warnings, fire danger ratings and total fire bans. Unofficial.' };
     const ad = AUF.adapters.find(a => a.state === st);
     return { path: stateHref(st), title: STATE_TITLE[st],
-      description: STATE_DESC[st] || `Live ${STATE_NAME[st]} bushfire map: incidents and warnings from ${STATE_AGENCY[st] || (ad && ad.label) || 'the state fire agency'}, fire danger ratings and total fire bans.` };
+      description: STATE_DESC[st] || `Live ${STATE_NAME[st]} bushfire map: incidents and warnings from ${STATE_AGENCY[st] || (ad && ad.label) || 'the state fire agency'}, fire danger ratings and total fire bans. Unofficial.` };
   }
-  const STATE_AGENCY = { NSW: 'NSW Rural Fire Service', VIC: 'VicEmergency (CFA, DEECA and FRV)', QLD: 'Queensland Fire Department', SA: 'SA Country Fire Service and MFS', WA: 'Emergency WA (DFES) and DBCA', TAS: 'Tasmania Fire Service', ACT: 'ACT Emergency Services Agency' };
+  const STATE_AGENCY = { NSW: 'NSW Rural Fire Service', VIC: 'VicEmergency (CFA, DEECA and FRV)', QLD: 'Queensland Fire Department', SA: 'SA Country Fire Service (CFS) and MFS', WA: 'Emergency WA (DFES) and DBCA', TAS: 'Tasmania Fire Service', ACT: 'ACT Emergency Services Agency' };
   // robots: null (indexable), or the robots meta value, e.g. 'noindex' for a view whose fire or warning isn't listed (a
   // soft error page) or 'noindex, follow' for a minor fire's page.
   function setHead(meta, robots) {
@@ -4130,6 +4134,7 @@ AUF.util = (function () {
     let html = '', meta = pageMeta(r.view === 'state' ? r.st : null), robots = null;
     if (r.view === 'static') { html = STATIC_PAGE.html; meta = { path: STATIC_PAGE.path, title: STATIC_PAGE.title, description: STATIC_PAGE.description }; }
     else if (r.view === 'state') html = stateView(r.st);
+    else if (r.view === 'warnings') { html = warningsView(); meta = WARN_META; }
     else if (r.view === 'near') { html = nearView(); meta = { path: '/fires-near-me/', title: 'Fires near me: live bushfire map of Australia - Bushfire Map', description: 'Find bushfires near your location, or choose a state or town.' }; }
     else if (r.view === 'fire') {
       // A fire's own page keeps the head tags it was served with; its static content shows until the feed lists the fire.
@@ -4252,12 +4257,23 @@ AUF.util = (function () {
         <div class="rhead ${cols}"><span>#</span>${sortBtn('name', 'Incident')}${st ? '' : sortBtn('state', 'State', 'h-state')}${sortBtn('cont', 'Containment', 'h-cont')}${sortBtn('size', 'Size (ha)', 'r')}</div>
         <div>${body || `<div class="empty">${loading ? 'Loading fires from state agencies…' : 'No fires match these filters.'}</div>`}</div>${pager}</div>`;
   }
-  function warnList(st) {
+  function warnList(st, all) {
     const ws = allWarnings(st); if (!ws.length) return '';
-    const shown = S.warnAll ? ws : ws.slice(0, 6);
-    return `<section class="section" id="warnings"><h2 class="big-h">Current warnings</h2><p class="big-sub">Australian Warning System alerts issued by fire agencies${st ? ' in ' + STATE_NAME[st] : ''}, highest level first.</p>
+    const shown = S.warnAll || all ? ws : ws.slice(0, 6);
+    return `<section class="section" id="warnings"><h2 class="big-h">Current warnings</h2><p class="big-sub">Australian Warning System alerts issued by fire agencies${st ? ' in ' + STATE_NAME[st] : ''}, highest level first.${all ? '' : ' <a href="/warnings/">What the levels mean</a>'}</p>
       <div class="warnlist">${shown.map(w => `<a class="wrow ${w.alert}" href="${w.href}">${awsSvg(w.alert, 26)}<span><span class="t">${esc(w.title)}</span><span class="s"><span class="stag">${w.state}</span>${esc(ALERT_TXT[w.alert])}${w.sub ? ' · ' + esc(String(w.sub).slice(0, 110)) : ''}</span></span><span class="when">${esc(rel(w.updated))}</span></a>`).join('')}</div>
       ${ws.length > shown.length ? `<p style="text-align:center;margin-top:14px"><button type="button" class="linkbtn" id="warnall">Show all ${ws.length} warnings</button></p>` : ''}</section>`;
+  }
+  // /warnings/: every current warning, then the served page's explainer of the levels (kept).
+  const WARN_META = { path: '/warnings/', title: 'Bushfire warnings and alerts in Australia today - Bushfire Map',
+    description: 'Current bushfire warnings across Australia: Emergency Warning, Watch and Act and Advice from every state fire agency, and what each level means. Unofficial.' };
+  function warningsView() {
+    const loading = AUF.adapters.some(a => !S.byAdapter[a.id] && (!S.adStatus[a.id] || S.adStatus[a.id].state === 'loading'));
+    const list = warnList(null, true);
+    return `<a class="back" href="/">← All fires</a>
+      <header class="statehead"><h1>Bushfire warnings</h1><hr><p class="lede">Every bushfire warning current across Australia, from each state and territory fire agency, and what each warning level means.</p></header>
+      ${list || `<section class="section" id="warnings"><h2 class="big-h">Current warnings</h2><p class="big-sub">${loading ? 'Loading warnings from state agencies…' : 'No bushfire warnings are current in the state agency feeds this map reads.'}</p></section>`}
+      ${kept('/warnings/')}`;
   }
   function tfbLine() {
     const t = S.tfb;
@@ -4308,12 +4324,12 @@ AUF.util = (function () {
     const credit = ad ? `<p class="attrib">${as && as.at ? `Last received from ${esc(ad.label)}: ${esc(stamp(new Date(as.at)))}. ` : ''}${esc(ad.attribution)}${ad.licenceUrl ? ` · <a href="${esc(ad.licenceUrl)}" target="_blank" rel="noopener">Licence notice</a>` : ''}</p>${ad.disclaimer ? `<p class="attrib">${ad.disclaimerLink ? esc(ad.disclaimer).replace(esc(ad.disclaimerLink.text), `<a href="${esc(ad.disclaimerLink.url)}" target="_blank" rel="noopener">${esc(ad.disclaimerLink.text)}</a>`) : esc(ad.disclaimer)}</p>` : ''}` : '';
     const lede = st === 'NT'
       ? `Track fires in the Northern Territory with satellite hotspots from Geoscience Australia and NAFI burnt-area mapping. NT Fire and Rescue doesn't publish a reusable incident feed, so official NT incidents and warnings are linked below.`
-      : `Track active ${STATE_NAME[st]} bushfires on a live ${st} fire map. See fires in ${STATE_NAME[st]} today – location, size and status – with official warnings from ${ad ? esc(ad.label) : 'the state fire agency'}, fire danger ratings by district and satellite hotspots.`;
+      : STATE_LEDE[st] || `Track active ${STATE_NAME[st]} bushfires on a live ${st} fire map. See fires in ${STATE_NAME[st]} today – location, size and status – with official warnings from ${ad ? esc(ad.label) : 'the state fire agency'}, fire danger ratings by district and satellite hotspots.`;
     const agencyCard = st === 'NT'
       ? `<div class="agency"><span>Official NT incidents: <a href="https://www.pfes.nt.gov.au/incidentmap" target="_blank" rel="noopener">PFES Fire Incident Map ↗</a> · <a href="https://www.securent.nt.gov.au/" target="_blank" rel="noopener">SecureNT ↗</a> · Burnt areas: <a href="https://firenorth.org.au/nafi3/" target="_blank" rel="noopener">NAFI ↗</a></span></div>`
       : ad ? `<div class="agency"><span><span class="dotok ${as ? (as.state === 'err' ? 'err' : as.state === 'loading' && !S.byAdapter[ad.id] ? 'loading' : '') : 'loading'}"></span>${as && as.state === 'err' ? `<strong>${esc(ad.label)} feed unavailable</strong> — ${esc(as.error)}` : `Data from <strong>${esc(ad.label)}</strong>${as && as.count != null ? ` · ${as.count} incidents` : ''}${as && as.at ? ` · fetched ${esc(rel(new Date(as.at).toISOString()))}` : ''}`}</span><a href="${esc(ad.homepage)}" target="_blank" rel="noopener">Official ${esc(st)} incidents ↗</a></div>` : '';
     return `<a class="back" href="/#/states">← All states</a>
-      <header class="statehead"><h1>${STATE_NAME[st]} fire map</h1><hr><p class="lede">${lede}</p><p class="updated-line">${updatedLine}</p></header>
+      <header class="statehead"><h1>${STATE_NAME[st]} fire map</h1><hr><p class="lede">${lede}</p><p class="updated-line">${updatedLine}</p><a class="nearbtn" href="/fires-near-me/" data-near-gps>${ICON.map} Show fires near me</a></header>
       ${mapCard({ st, tabs: true })}
       ${tfbLine()}
       ${warnList(st)}
@@ -4494,7 +4510,8 @@ AUF.util = (function () {
       ${answer}
       ${mapCard({ short: true })}
       ${list}
-      <section class="section"><h2 class="big-h">Fire maps by state</h2><div class="nearstates">${STATES.map(s => `<a href="${stateHref(s)}">${STATE_NAME[s]}</a>`).join('')}</div></section>`;
+      ${n ? '' : warnList(null)}
+      ${kept('/fires-near-me/') || `<section class="section"><h2 class="big-h">Fire maps by state</h2><div class="nearstates">${STATES.map(s => `<a href="${stateHref(s)}">${STATE_NAME[s]}</a>`).join('')}</div></section>`}`;
   }
 
   // ---------- map drawing ----------
